@@ -26,8 +26,8 @@ sibling-checkout'ами. Из корня ведётся вся работа ([`p
 |---|---|
 | `business-strategy-template` → `<org>/strategy` | design-time source of truth: бизнес, AJTBD, SWOT, карта гипотез, продукты (vision/surface, interface, screens, fsd, слой страницы сайта, дизайн, telegram-bot-flow, mobile, services + domains), ИТ-периметр |
 | `project-infra-template-compose` → `<org>/infra` | runtime проекта (docker-compose на VPS) и **хаб**: программы сквозных задач, выкатка тегов (`make bump`) |
-| `go-backend-template` → `<org>/backend` | Go-сервис |
-| `spa-frontend-template` → `<org>/frontend` | React SPA (кабинет, всё за логином) |
+| `go-backend-template` → `<org>/backend` | Go-сервис; в стеке хаба — сервис `backend` из коробки |
+| `spa-frontend-template` → `<org>/frontend` | React SPA (кабинет, всё за логином); в стеке хаба — сервис `frontend` из коробки |
 | `seo-frontend-template` → `<org>/site` | Astro SEO-сайт (индексируемый контент); в стеке хаба — сервис `site` из коробки |
 | `telegram-bot-template` → `<org>/<bot>` | Telegram-бот (Python, aiogram) |
 | `mobile-template` → `<org>/mobile` | KMP-приложение Android + iOS; релиз — в магазины |
@@ -94,7 +94,7 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
 | | `/smartdev` | наличие strategy, `vision.md`, `surface.md` | sanity на старте сессии |
 | | `/plan` | `services/{service,platform}.md`, ИТ-периметр `docs/projects/infrastructure/`, манифесты готовности `design/<surface>/ready.yaml` | контекст программ: что собирать и где, готова ли поверхность к сборке; машиной хаб манифест не читает |
 | `<org>/backend` | `/init-service`, `/scaffold` | `services/<svc>/domains/<ctx>/`, `services/_shared/`, паспорт `services/<svc>/README.md` | домены → Go-код сервиса |
-| `<org>/frontend` | `/init-service`, `/de-template`, `/scaffold` | `fsd/<surface>/` (+ `interface/`, `screens/` поверхности, `services/*/domains/`, пакет дизайна `design/`) | FSD-карта → слайсы SPA |
+| `<org>/frontend` | `/init-service`, `/de-template`, `/scaffold` | поверхность маршрута приложения (`web` рода `app`; `admin`, `desktop`, `embed`): FSD-карта `fsd/<surface>/`, экраны `screens/<surface>/` (карта `map.md` — маршруты, доступ, состояние в адресе; реестр `texts.md` — ключи текстов), пакет дизайна `design/` и `design/<surface>/` с манифестом готовности `ready.yaml`; контекстом — `interface/<surface>/`, глоссарий объектов, словарь действий, `services/<svc>/domains/` | stable-записи FSD-карты → слайсы кабинета: тема и компоненты — по дизайн-системе, тексты — по ключам, состояния — по словарю экранов |
 | `<org>/site` | `/scaffold`, `/de-template` | слой страницы `site/<surface>/` (бриф, карта, планы, тексты по слотам), факты и голос (`facts.yaml`, `voice*.yaml`), пакет дизайна `design/` и `design/<surface>/` с манифестом готовности `ready.yaml`, получатели заявок `integration.md`, каталоги базы скилла (блоки, формы, события, `head`, боты — `.claude/skills/design-deep-dive/kb/site/…`) — снимком с локом | страницы и коллекции сайта; собирается единица с `ready: true` манифеста |
 | `<org>/<bot>` | `/dialog-deep-dive` | `telegram-bot-flow/<surface>/` (+ `interface/<surface>/`, `services/*/domains/`) | флоу диалогов → StatesGroup, окна, фичи |
 | `<org>/mobile` | `/init-service`, `/de-template`, `/scaffold` | `mobile/<surface>/` (+ `interface/<surface>/`, `services/*/domains/`) | карта приложения → `shared/`, `androidApp/`, `iosApp/` |
@@ -118,14 +118,22 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
 - **Выкатка — только здесь:** `make bump SVC=<svc> TAG=<tag>` правит `<SVC>_TAG` в `.env` на VPS,
   гоняет init-контейнер миграций `<svc>-migrate` нового тега, пересоздаёт сервис (compose сам пуллит
   отсутствующий образ) и ждёт healthy; отказ миграций, тег без образа или образ, не ставший healthy за 90 с, —
-  отказ верба и возврат на прежний тег. Rollback — тот же верб со старым тегом, релиз с миграцией — после
-  `make migrate SVC=<svc> CMD=down` образом откатываемого релиза (`docs/reference/runbook.md`).
+  отказ верба и возврат на прежний тег. Rollback — тот же верб со старым тегом; релиз с миграцией приложения —
+  после `make migrate SVC=<svc> CMD=down` образом откатываемого релиза, с миграцией кита — только выкаткой вперёд
+  (`docs/reference/runbook.md`).
 - **Из коробки** в стеке — `compose/backend.yml`, `compose/frontend.yml` и `compose/site.yml` (профили `backend`,
   `frontend` и `site`); бот добавляется `/add-service` по карте сервисов `docs/project/stack.md`.
 - **Кабинет** — сервис `frontend` на `app.${DOMAIN}`; его API — `/api` того же адреса, edge ведёт его на бэкенд
   (один origin: без CORS, cookie сессии — host-only), а бэкенд сверяет `Origin` с `HTTP_CORS_ORIGINS` — тем же
-  адресом. API для остальных потребителей — `api.${DOMAIN}`. Смок — блок `-- frontend --`, приёмка —
-  `make accept SVC=frontend`.
+  адресом. API для остальных потребителей — `api.${DOMAIN}`. Контракт образа — `docs/reference/deployment.md` в
+  `<org>/frontend`; хаб выполняет его стеком: `compose/frontend.yml` (корень только для чтения, без привилегий), смок
+  `-- frontend --` и приёмка `make accept SVC=frontend`. Одна поверхность — один форк: каждая кабинетная поверхность
+  strategy — свой форк `<org>/frontend` и свой сервис хаба со своим адресом; в шаблоне это `frontend`, следующую
+  добавляет `/add-service` по образцу `compose/frontend.yml`. Первый релиз на среде — ниже.
+- **Контракт API** — `openapi.json` бэкенда на теге релиза: образ тега отвечает по спеке того же тега, версии в пути
+  нет. Потребители — кабинет и приложение `<org>/mobile` — держат копию спеки с локом и обновляют её только
+  синхронизацией с соседом `../backend`, стоящим на теге релиза: сборка потребителя соседнего чекаута не требует.
+  Изменение API бэкенд объявляет блоком INFRA-HANDOFF с адресатом «потребители API» — его разбирает шаг `WHO` ниже.
 - **Сайт** — сервис `site` на корне `${DOMAIN}`, `www` — 301 на корень. Его контракт —
   `docs/reference/infra-handoff.md` в `<org>/site`; хаб выполняет его стеком: `compose/site.yml`, middleware
   edge, журнал доступа, CrowdSec с allowlist ботов, смок `-- site --` и приёмка `make accept SVC=site`.
@@ -147,14 +155,29 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
 4. `AI-BOTS` (сайт) — версия реестра не та, что в первой строке `configs/crowdsec/ai-bots.sources`:
    `make bots-sources` (сосед `<org>/site` на теге релиза).
 5. Правки шагов 2–4 — одним коммитом, `make ship`.
-6. `ACTION` — `make bump SVC=<svc> TAG=vX.Y.Z`; `RISK` читается до него, откат — `make bump` с прежним тегом
-   (релиз с миграцией — после `make migrate SVC=<svc> CMD=down`).
-7. `AI-BOTS` (сайт) называет другую версию реестра, чем прошлый релиз, — `make allowlist`: списки всех ботов
-   обновляются по новому реестру сразу. Политику `robots.txt` нового образа allowlist получает шагом 6 —
+6. `WHO` — потребители (клиенты) API: изменение контракта API стеком не применяется. Каждому потребителю — кабинету,
+   приложению, другому клиенту проекта — фаза программы хаба в его репо (`frontend/`, `mobile/`, …): копия
+   `openapi.json` с тега релиза, клиент по `ACTION` блока, гейт и `/release` потребителя. Ломающая правка (`RISK`
+   называет отказ клиента прежней версии) выкатывается после этих фаз — порядок ниже; правка без такого риска их
+   не ждёт.
+7. `ACTION` — `make bump SVC=<svc> TAG=vX.Y.Z`; `RISK` читается до него, откат — `make bump` с прежним тегом
+   (релиз с миграцией приложения — после `make migrate SVC=<svc> CMD=down`).
+8. `AI-BOTS` (сайт) называет другую версию реестра, чем прошлый релиз, — `make allowlist`: списки всех ботов
+   обновляются по новому реестру сразу. Политику `robots.txt` нового образа allowlist получает шагом 7 —
    `make bump SVC=site` завершает выкатку сайта недостающими списками и снимает списки закрытых ботов.
-8. Сайт — `make accept SVC=site` (код 0) после каждой выкатки; `make status` — блоки `-- edge --` и
+9. Сайт — `make accept SVC=site` (код 0) после каждой выкатки; `make status` — блоки `-- edge --` и
    `-- site --` без `ATTENTION`; кабинет — `make accept SVC=frontend` и блок `-- frontend --`. Что значит каждый ✗ и
    `ATTENTION` — `docs/reference/runbook.md`.
+
+**Ломающее изменение API** — фазы потребителей закрываются до выкатки бэкенда:
+
+1. Копия спеки — с тега релиза бэкенда; клиент понимает новый контракт, а где правка позволяет, — и прежний.
+2. Приложение выпускается в магазины до выкатки бэкенда и встречает оба контракта. Его прежние версии остаются у
+   пользователей: правку, которую они не переживут, порядок выкатки не спасает — её решает фаза бэкенда
+   совместимостью.
+3. Кабинет, который понимает оба контракта, выкатывается до бэкенда (`make bump SVC=frontend`, затем
+   `make bump SVC=backend`); кабинет только под новый контракт — сразу после бэкенда: окно расхождения — одна
+   выкатка. Затем `make accept SVC=frontend`.
 
 **Первый релиз сайта на среде** — `ACTION` длиннее:
 
@@ -167,3 +190,16 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
    строит allowlist ботов по `robots.txt` образа: профиль без тега роняет `make deploy` (FAIL `image tags` в
    `make doctor`), а бамп без профиля поднимает сервис, которым `make deploy` не управляет.
 4. `make accept SVC=site` — код 0 в профиле среды (прод или не-прод за замком).
+
+**Первый релиз кабинета на среде** — `ACTION` длиннее:
+
+1. Бэкенд — в стеке: API кабинета — `/api` его адреса (профили `postgres,backend`, первый тег —
+   `make bump SVC=backend TAG=<тег>`).
+2. DNS: A-запись `app.<DOMAIN>` на VPS (при профиле `frontend` её проверяет строка `dns` в `make doctor`); Docker
+   Engine ≥ 25 — строка `docker engine` в `make doctor`.
+3. `.env` на VPS — секция `profile frontend` по `.env.example` (`FRONTEND_SENTRY_DSN` — по желанию); `DOMAIN` —
+   запись хоста: другую при профиле `frontend` отвергает `make deploy`.
+4. `frontend` в `COMPOSE_PROFILES` и сразу `make bump SVC=frontend TAG=vX.Y.Z` — он ставит `FRONTEND_TAG` и ждёт
+   healthy: профиль без тега роняет `make deploy` (FAIL `image tags` в `make doctor`), а бамп без профиля поднимает
+   сервис, которым `make deploy` не управляет.
+5. `make accept SVC=frontend` — код 0; `make status` — блок `-- frontend --` без `ATTENTION`.
