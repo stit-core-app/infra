@@ -336,9 +336,9 @@ Backup, который ни разу не тестировался, не раб�
 
 ## Docker Engine старше 25
 
-**Симптом:** `make deploy` / `make bump SVC=site` не создаёт контейнер `site` — compose отвергает `healthcheck.start_interval` (`compose/site.yml`); плагин compose до v2.20.2 не разбирает сам файл, и падает любой верб, даже без профиля `site`.
+**Симптом:** `make deploy` / `make bump` сайта или кабинета не создаёт контейнер `site` или `frontend` — compose отвергает `healthcheck.start_interval` (`compose/site.yml`, `compose/frontend.yml`); плагин compose до v2.20.2 не разбирает сам файл, и падает любой верб, даже без профилей `site` и `frontend`.
 
-`make doctor` называет версию строкой `docker engine`: FAIL при профиле `site`, иначе WARN. Роль `ansible/roles/docker` ставит свежий движок на новый VPS и не обновляет уже установленный — на действующем VPS:
+`make doctor` называет версию строкой `docker engine`: FAIL при профиле `site` или `frontend`, иначе WARN. Роль `ansible/roles/docker` ставит свежий движок на новый VPS и не обновляет уже установленный — на действующем VPS:
 
 ```bash
 apt-get update && apt-get install --only-upgrade docker-ce docker-ce-cli containerd.io docker-compose-plugin

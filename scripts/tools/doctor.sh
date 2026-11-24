@@ -8,8 +8,8 @@
 #
 # FAIL только на том, что точно ломает стек И actionable здесь (compose
 # config invalid, .env без identity, строка .env не той формы, замок не-прод
-# среды, с которым не войти, Docker Engine старше 25 при профиле site, пустой
-# тег образа включённого сервиса).
+# среды, с которым не войти, Docker Engine старше 25 при профиле site или
+# frontend, пустой тег образа включённого сервиса).
 # DNS — WARN (traefik сам ретрайнет ACME, см. preflight-dns.sh).
 # Поэтому на чистом лаптоп-чекауте (нет .env/docker) doctor = OK (всё SKIP) —
 # make check остаётся зелёным.
@@ -47,9 +47,9 @@ env_rc=0; env_cap=""
 if [ -f .env ]; then env_cap=$(bash scripts/preflight-env.sh 2>&1); env_rc=$?; fi
 env_skip=".env не читается — см. .env preflight"
 
-# 1. Docker Engine — ключу healthcheck.start_interval (compose/site.yml) нужен Engine ≥ 25:
-#    на старом движке такой контейнер не создаётся, а плагин compose тех лет не
-#    разбирает сам файл — тогда красный и compose config ниже.
+# 1. Docker Engine — ключу healthcheck.start_interval (compose/site.yml, compose/frontend.yml)
+#    нужен Engine ≥ 25: на старом движке такой контейнер не создаётся, а плагин compose тех
+#    лет не разбирает сам файл — тогда красный и compose config ниже.
 if ! command -v docker >/dev/null 2>&1; then
   st "docker engine" SKIP "docker недоступен"
 elif [ ! -f .env ]; then

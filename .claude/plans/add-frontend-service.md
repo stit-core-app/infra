@@ -215,8 +215,9 @@ blocked-by: —
     в одном из трёх мест → `make check` красный · Закрывает: AC1, AC2, AC3 · Зависит от: S3
   - Сделано: `compose/frontend.yml` (env по контракту, проба — HEALTHCHECK образа, только чтение, без привилегий;
     роутеры `frontend` и `frontend-api` → `backend`), секция `profile frontend`, роль `edge`, `app` в DNS-preflight,
-    `DOMAIN` — отказ при профиле `frontend`, `make new-env`; `make validate` — проверка `cabinet origin`; канон,
-    правила, `docs/project/`, скиллы — по факту. Стенд `P/scenarios/s5.sh` на прототипе образа → ✓ 58, ✗ 0;
+    `DOMAIN` — отказ при профиле `frontend`, `make new-env`; `make validate` — проверка `cabinet origin`; Docker
+    Engine ≥ 25 (`start_interval`) — и при профиле `frontend` (runbook, `make doctor`); канон, правила,
+    `docs/project/`, скиллы — по факту. Стенд `P/scenarios/s5.sh` на прототипе образа → ✓ 58, ✗ 0;
     поломки `P/mutations/s5.txt` — 8 из 8
 - [x] **S6** — Смок и приёмка кабинета машиной: `smoke.d/90-frontend.sh`, `make accept SVC=frontend`; гейт этапа A1
   - Проверка: на стенде `make status` → `-- frontend --` без `ATTENTION`; `make accept SVC=frontend` → код 0; набор
@@ -339,6 +340,6 @@ blocked-by: —
 
 ## Где мы сейчас
 План принят дирижёром 24.11. Этап A1 (S1–S6) сделан; валидатор — FAIL (`M/validation-add-frontend-service-A1.md`),
-фиксы идут коммитами `fix(...)`: runbook — откат релиза с миграцией кита только выкаткой вперёд; остаются Docker
-Engine старше 25 у кабинета и `image pins` на теге без версии. Дальше — перепроверка валидатора, затем этап A2,
-шаг S7: канон экосистемы `docs/reference/ecosystem.md`.
+фиксы идут коммитами `fix(...)`: runbook — откат релиза с миграцией кита только выкаткой вперёд, Docker Engine
+старше 25 — у сайта и кабинета (runbook, `make doctor`); остаётся `image pins` на теге без версии. Дальше —
+перепроверка валидатора, затем этап A2, шаг S7: канон экосистемы `docs/reference/ecosystem.md`.
