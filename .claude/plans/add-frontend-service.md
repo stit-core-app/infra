@@ -1,0 +1,269 @@
+---
+status: planning
+parent: frontend:audit-program
+blocked-by: —
+---
+
+# add-frontend-service — кабинет и бэкенд на стеке шаблона: сервис `frontend`, один origin, канон API
+
+## Цель
+Фаза P9 программы `audit-program` в шаблоне инфры. Кабинет (`<org>/frontend`) и бэкенд (`<org>/backend`) поднимаются
+вместе на стеке шаблона из коробки: кабинет живёт на `app.<домен>` и ходит на `/api` того же адреса, edge ведёт `/api`
+на бэкенд, а `compose/backend.yml` исполняет контракт бэкенд-шаблона на его HEAD. Канон экосистемы и обвязка хаба
+говорят о кабинете и API правдой: контракт API — `openapi.json` на теге бэкенда, весть об изменении API доходит до
+потребителей. Итог — на стенде шаблона с настоящими образами проходят вход и раздел «Пользователи».
+
+## Контекст
+- **Пути.** `M` = `/home/mm/git/stit-core/local/spa-audit`, `S` = `/home/mm/git/stit-core`. Трек работает в worktree
+  `M/wt-add-frontend-service` (ветка `audit/add-frontend-service` от `f2199c3`); материалы трека — `P` =
+  `M/add-frontend-service`. Соседи — только чтение: `S/go-backend-template` (в его дереве ничего не запускается —
+  исходники берёт `git archive`), `S/spa-frontend-template`, `S/business-strategy-template`.
+- **Программа и метод** — `S/spa-frontend-template/.claude/plans/audit-program.md` (фаза P9; «Решения»: один origin,
+  CSP ставит образ кабинета, остальные заголовки — edge, одна поверхность — один форк) и правила `M/prompts.md`: этап →
+  исполнитель → независимый валидатор → фиксы; шаг — коммит, план — тем же коммитом; push и `make ship` в фазе нет.
+- **Находки** — `M/reports/`: `backend.md` (BCK-06, BCK-07, BCK-11, BCK-12; «Соседям» — три пункта infra),
+  `security.md` (SEC-02, SEC-03, SEC-04, SEC-07; «Соседям» — строка infra), `strategy.md` («Соседям» — строка infra),
+  `harness.md` (HAR-07 — первый релиз кабинета; «Соседям» — строка infra), строки infra в «Соседям» `code.md`, `ui.md`,
+  `stack.md`. Покрытие «пункт → шаг или „Не входит“» — `P/coverage.md` (S1).
+- **Контракт бэкенда** — HEAD `6e677e7` (`template/v1.4.0`, golibinfra v1.8.1): `.env.example`, `Dockerfile`,
+  `Dockerfile.migrate`, `docs/reference/release.md`, накопитель `.claude/plans/handoff.md`, `openapi.json`. Образы api и
+  migrate — distroless без shell, UID 65532, здоровье — `/app healthcheck`. Старт требует `APP_ENV`, `PG_DSN`,
+  `JWT_SECRET`, `HTTP_CORS_ORIGINS` (адрес кабинета: им сверяется `Origin` изменяющего запроса с cookie сессии),
+  `AUDIT_RETENTION_DAYS`, NATS с JetStream и стримами `user`, `verification`, без коллектора — `OTEL_SDK_DISABLED`;
+  вне dev — ещё `JWT_AUDIENCE` и Mailer форка (эталон с dev-заглушкой писем стартует только при `APP_ENV=dev`); за
+  прокси — `HTTP_TRUST_PROXY_HOPS=1`; `OIDC_*` не читает. Migrate — до api; откат релиза с миграцией — `migrate down`
+  его же образом, затем прежний тег.
+- **Контракт образа кабинета** пишет трек `harden-runtime` — `docs/reference/deployment.md` SPA (шаги S1 и S6 его
+  плана `M/wt-harden-runtime/.claude/plans/harden-runtime.md`). По плану: nginx stable без root (uid 101), порт 8080,
+  `GET /healthz`, запись только в `/tmp`, запуск с `read_only`, `tmpfs /tmp`, `cap_drop: ALL`, `no-new-privileges`;
+  ключи env — `SENTRY_DSN` и `SENTRY_ENVIRONMENT` (у хаба — `${ENV}`), значение вне формата — код 1; `RELEASE` —
+  версия образа, хаб её не задаёт; `API_BASE_URL` ключом образа не является — адрес API всегда `/api` своего адреса;
+  CSP — на каждом ответе, остальные заголовки безопасности — edge; ассеты сжимает образ; `/api/` и dot-пути в образе
+  — 404. До приёмки его этапа A эти же свойства несёт прототип аудита `M/security/proto/` (SEC-02…04, SEC-07).
+- **Исходная картина** (`f2199c3`): `compose/frontend.yml` нет; `compose/backend.yml` — healthcheck через `wget`,
+  которого нет в образе, без обязательных env, без NATS и migrate; `make bump` пересоздаёт сервис без зависимостей;
+  `make check` без `.env` compose не разбирает (`compose syntax SKIP`).
+- **Стенд** — «VPS в контейнере» по образцу `S/stit-ssr-audit/p7/stand.sh`: `P/stand.sh` — dind без проброса
+  портов, registry внутри, клон ветки трека, `.env` от `make new-env` (`ENV=dev`, `DOMAIN=p9.test`). Прогон — одним
+  вызовом `M/exclusive.sh P/stand.sh run <сценарий>`: поднять, проверить, погасить; «на стенде `X`» — команда `X`
+  внутри прогона, `scurl` — `curl -sk` с `--resolve` на edge стенда. Образы и контейнер стенда — с префиксом
+  `spa-audit-add-frontend-service`: бэкенд (api, migrate, seed-admin) — локальной сборкой из `git archive` HEAD
+  бэкенда; кабинет — образ по контракту.
+- **Гейт шага:** `make check` → `✓ check clean` (через `M/heavy.sh`; с S2 гейт зовёт `docker compose config` — и
+  через `M/exclusive.sh`) и проверка шага. **Гейт этапа:** проверки его шагов и регресс прошлых на свежем стенде —
+  `P/stage-<этап>.sh`; исполнитель и, независимо, валидатор.
+
+## Не входит
+- Живой VPS и домен: сертификаты Let's Encrypt, DNS-записи, pull из registry с PAT, ansible-bootstrap — первый деплой
+  проекта.
+- Правки соседних репо. Образ и документ контракта кабинета, строки `PROXY` и `API` handoff `/release`, раздел «Dev
+  против бэкенда» (BCK-11) — P2, P3 и P7 SPA; словарь `WHO`, правило `infra-impact` и образ с `cmd/seed-admin` — P10
+  бэкенда. Что хаб от них ждёт — «Handoff».
+- Дополнительные origin ключом `.env` (BCK-11, dev-сервер против бэкенда среды): список `HTTP_CORS_ORIGINS` среды —
+  адрес её кабинета; локальная разработка против удалённого бэкенда — решение P3 SPA.
+- Имена команд и ворот SPA в строке `<org>/frontend` канона — `strategy:sync`, ворота `/release`, строка `STRATEGY`
+  handoff («Соседям» strategy): их вводят P6 и P7 SPA — строка бэклога с триггером «закрыты P6 и P7 SPA».
+- Общий скилл `/plan`: пример `/api/v1/…` в `plan-template.md` (BCK-12) и корень из cwd в `validate-plan.sh`
+  («Соседям» harness) правятся во всех шаблонах разом — сверка общих скиллов после P7 (Handoff программы).
+- Multi-host split с бэкендом: роль `edge` с профилем `backend` не разбирается и на `f2199c3` (`depends_on` на сервис
+  вне набора файлов роли) — строка бэклога; новые фрагменты входят в набор роли `edge`.
+- Вторая кабинетная поверхность на том же VPS (её заводит `/add-service` по образцу `compose/frontend.yml`); замок
+  не-прод (`staging@file`) для кабинета; аутентификация NATS; коллектор телеметрии; compose-фрагмент бота.
+- Вопросы владельцу из отчётов: ритм пересборки образа кабинета (security, вопрос 6); общий origin сайта и кабинета
+  («Соседям» ui) — решение программы: кабинет на своём адресе.
+
+## Критерии приёмки
+- [ ] **AC1** — Кабинет — сервис стека из коробки: при профиле `frontend` выкатка образа из registry даёт здоровый
+  сервис на `app.<домен>` — `/` и глубокая ссылка — 200 HTML, ассет, которого нет, — 404, `POST /` — не 200, запрос с
+  чужим `Host` до сервиса не доходит, порт контейнера не опубликован; контейнер работает с корнем только для чтения,
+  без capabilities и новых привилегий, не от root; образ, который не стал healthy (env вне формата), и тег без образа —
+  отказ `make bump` с возвратом прежнего тега. Проверка: на стенде `make bump SVC=frontend TAG=<тег>` → код 0,
+  `make ps` → `frontend` healthy; `scurl`-строки по списку; `docker inspect frontend` → `ReadonlyRootfs=true`,
+  `CapDrop=[ALL]`, `no-new-privileges`; `docker exec frontend id -u` → не 0; `docker port frontend` → пусто;
+  `FRONTEND_SENTRY_DSN` вне формата и тег без образа → код ≠ 0, в `.env` прежний тег
+- [ ] **AC2** — Один origin: API кабинета — `/api` его адреса. `https://app.<домен>/api/…` и `/api` без хвоста
+  отвечает бэкенд, а не кабинет; `https://api.<домен>/…` отвечает тот же бэкенд; изменяющий запрос с cookie сессии и
+  `Origin` кабинета бэкенд принимает, с чужим `Origin` — `403 ORIGIN_NOT_ALLOWED`; cookie сессии — host-only, с
+  `Secure`, `HttpOnly` и `SameSite=Strict`; CORS с credentials не включён; `make validate` отказывает, когда адрес
+  кабинета в роутерах и в `HTTP_CORS_ORIGINS` бэкенда разошёлся. Проверка: на стенде
+  `scurl https://app.p9.test/api/users/me` →
+  401 `application/problem+json`; вход админа стенда `POST /api/auth/login` → 200, `Set-Cookie` без `Domain`;
+  `POST /api/auth/refresh` с cookie: `Origin: https://app.p9.test` → 204, `Origin: https://evil.test` → 403; в ответах
+  нет `Access-Control-Allow-Credentials`; правка адреса в одном из трёх мест → `make check` красный
+- [ ] **AC3** — Заголовки безопасности — один список: у ответов кабинета через edge по одному разу стоят
+  `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` (edge) и
+  `Content-Security-Policy` образа с `frame-ancestors 'none'` и `connect-src 'self'`; `X-Frame-Options` и
+  `X-XSS-Protection` не ставит никто; у ответов `/api` на адресе кабинета — те же четыре заголовка edge, а
+  `Cache-Control: no-store` бэкенда не переписан; ассеты, которые сжал образ, доходят сжатыми и с его заголовками
+  кеша. Проверка: на стенде `scurl -o /dev/null -D - -H 'Accept-Encoding: gzip' https://app.p9.test/`, ассет из
+  `index.html` и `…/api/users/me` → счёт заголовков по списку, `content-encoding` и `cache-control` ассета
+- [ ] **AC4** — Бэкенд-шаблон на его HEAD поднимается стеком хаба без правок compose: при профилях `postgres,backend`
+  миграции проходят init-контейнером до api, NATS с JetStream — в стеке, api healthy по своей проверке, `/ready` — 200;
+  IP клиента в логе бэкенда — адрес клиента edge, а не Traefik; остановка укладывается в `stop_grace_period`; при
+  `ENV=prod` отказ старта эталона называет только dev-заглушку писем; каждый required-ключ `.env.example` бэкенда и
+  каждый блок его накопителя с адресатом «проект» исполнен compose, `.env.example` хаба или каноном — либо назван в
+  «Handoff». Проверка: на стенде первый разворот по канону хаба → `make ps`: `postgres`, `nats`, `backend` healthy,
+  `backend-migrate` — exited 0; `docker exec backend /app healthcheck` → 0; запрос с временного клиента сети `proxy` →
+  его адрес в строке лога бэкенда; `docker stop backend` → код 0 быстрее 35 с; `ENV=prod` → лог отказа; таблица
+  `P/coverage.md § Бэкенд` — без пустых строк
+- [ ] **AC5** — Выкатка бэкенда ведёт миграции: `make bump SVC=backend TAG=<новый>` прогоняет migrate нового тега до
+  замены api; отказ миграции — отказ верба, прежний тег в `.env`, прежний api продолжает отвечать; релиз с миграцией
+  откатывается вербом хаба в порядке `release.md` бэкенда — `migrate down` образом откатываемого релиза, затем
+  `make bump` на прежний тег. Проверка: на стенде образ `<с миграцией>` → `make bump` → код 0, в логе
+  `backend-migrate` версия схемы выросла раньше старта api; образ `<битая миграция>` → код ≠ 0, `/health` прежнего
+  api — 200; откат по runbook → версия схемы и тег прежние, api healthy
+- [ ] **AC6** — Смок и приёмка кабинета — машиной: `make status` печатает блок `-- frontend --` (liveness, `/` через
+  edge, API кабинета: отвечает бэкенд и принимает `Origin` кабинета) без `ATTENTION` на здоровом стенде;
+  `make accept SVC=frontend` — код 0; каждая поломка набора `P/coverage.md § Поломки` (роутер `/api` снят, чужой
+  адрес в `HTTP_CORS_ORIGINS`, бэкенд остановлен, `read_only` снят, образ без CSP и другие) даёт красный `make check`,
+  `ATTENTION` или красную приёмку. Проверка: на стенде `make status` → блок без `ATTENTION`;
+  `make accept SVC=frontend` → код 0; набор поломок → пойманы все
+- [ ] **AC7** — Гейт разбирает compose и без `.env`: `make check` на рабочей станции собирает модель стека при всех
+  профилях на образцовом env из `.env.example` и отказывает на зависимости от неизвестного сервиса, `${VAR}` без
+  декларации и образе без закреплённой версии. Проверка: в свежем worktree `make check` → `compose syntax PASS`,
+  `✓ check clean`; три поломки по одной → `FAIL` с именем проверки
+- [ ] **AC8** — Канон и обвязка хаба — про кабинет и бэкенд правдой: `docs/reference/ecosystem.md` (контракт API —
+  `openapi.json` на теге бэкенда, потребители держат копию с локом; блок handoff с адресатом «потребители API» — фаза
+  во `frontend/` и `mobile/` до выкатки ломающего бэкенда и порядок выкатки; кабинет из коробки и его первый релиз на
+  среде; строка `<org>/frontend` по контракту strategy; одна поверхность — один форк), правило сабдоменов с названным
+  исключением «один origin для кабинета», `CLAUDE.md`, `README.md`, `docs/reference/{architecture,runbook}.md`,
+  `docs/getting-started.md`, правила, `docs/project/`, скиллы `add-service`, `stack-deep-dive`, `service-deep-dive`,
+  `init-project`, `de-template`, `bootstrap-vps`, `smartdev`, `triage` — без утверждений «frontend добавляет
+  `/add-service`», «SPA — external на CDN», «NATS вне шаблона», `OIDC_*`, healthcheck бэкенда через `wget`.
+  Проверка: grep-список `P/coverage.md § Проза` → «должно быть» найдено, «не должно быть» пусто; чтение
+  валидатором; `make check` → `frontmatter PASS`
+- [ ] **AC9** — Критерий фазы программы — «`make check` зелёный; стенд шаблона проходит вход»: настоящие образы
+  кабинета (`main` SPA после P5) и бэкенд-шаблона разворачиваются на свежем стенде по канону хаба; в браузере проходят
+  вход, обновление сессии, выход с очисткой и раздел «Пользователи»; `make status` — без `ATTENTION`,
+  `make accept SVC=frontend` — код 0; `compose/frontend.yml`, смок и приёмка сверены с контрактом образа кабинета пункт
+  за пунктом. Проверка: отчёт `P/acceptance.md` — сценарий в браузере против стенда зелёный,
+  AC1–AC8 повторены на настоящих образах, расхождения названы; `make check` → `✓ check clean`
+
+## Шаги
+### Этап A1 — сервисы стека
+- [ ] **S1** — Стенд и покрытие: `P/stand.sh` поднимает «VPS в контейнере» с registry и образами бэкенда с его HEAD;
+  `P/coverage.md` — пункты аудита → шаги, таблица env и блоков накопителя бэкенда, ожидания к образу кабинета,
+  набор поломок, grep-список прозы; исходная картина на `f2199c3` записана
+  - Проверка: `M/exclusive.sh P/stand.sh run baseline` → always-on healthy, бэкенд на стеке `f2199c3` не healthy
+    (факты — `P/baseline.log`); после прогона в `docker ps -a` нет `spa-audit-add-frontend-service` · Зависит от: —
+- [ ] **S2** — Гейт разбирает compose без `.env`: `compose syntax` — на образцовом env из `.env.example` при всех
+  профилях; образ без закреплённой версии — отказ; пункт бэклога `validate-latest` закрыт
+  - Проверка: в worktree `make check` → `compose syntax PASS`; поломки (зависимость от неизвестного сервиса, `${VAR}`
+    без декларации, `:latest`) → `FAIL` каждая · Закрывает: AC7 · Зависит от: —
+- [ ] **S3** — Бэкенд по контракту бэкенд-шаблона («Соседям» backend п. 3, security — `HTTP_CORS_ORIGINS`):
+  `compose/backend.yml` — проверка здоровья бинарём, env (в том числе адрес кабинета для `Origin`), init-контейнер
+  `backend-migrate`, срок остановки; `compose/nats.yml` — JetStream в сети `backend-net`; секция `profile backend` в
+  `.env.example` без `OIDC_*`; роль `edge`, подсказки `make new-env`; строки документов, которые шаг делает неправдой
+  - Проверка: на стенде профили `postgres,backend`, `make deploy` → по AC4; `scurl https://api.p9.test/api/users/me` →
+    401 `application/problem+json`; вход админа → 200 · Закрывает: AC4 · Зависит от: S1, S2
+- [ ] **S4** — Выкатка бэкенда ведёт миграции: `make bump` прогоняет migrate нового тега до пересоздания api (отказ
+  миграции api не трогает) и выкатывает сервис с зависимостями, возврат на прежний тег — без них; верб миграций
+  `make migrate SVC=backend CMD=down|version`; runbook — откат релиза с миграцией
+  - Проверка: на стенде `make bump SVC=backend` образами `<с миграцией>` и `<битая миграция>` и откат → по AC5;
+    `make bump` сервиса без зависимостей — как прежде · Закрывает: AC5 · Зависит от: S3
+- [ ] **S5** — Кабинет в стеке (BCK-06, SEC-02, SEC-03, SEC-04, SEC-07; «Соседям» backend п. 2, security, code,
+  stack): `compose/frontend.yml` — сервис `frontend` на `app.${DOMAIN}` (профиль `frontend`, env по контракту образа,
+  проверка здоровья, запуск только для чтения и без привилегий), роутеры `frontend` и `frontend-api` (`/api` адреса
+  кабинета → сервис `backend`) с цепочками edge; секция `profile frontend` в `.env.example`, роль `edge`, `app` в
+  DNS-preflight, запись `DOMAIN` — отказ и при профиле `frontend`, подсказки `make new-env`; `make validate` держит
+  один адрес кабинета; строки документов, которые шаг делает неправдой
+  - Проверка: на стенде `make bump SVC=frontend TAG=<тег>` → по AC1; `scurl`-строки AC2 и AC3; правка адреса кабинета
+    в одном из трёх мест → `make check` красный · Закрывает: AC1, AC2, AC3 · Зависит от: S3
+- [ ] **S6** — Смок и приёмка кабинета машиной: `smoke.d/90-frontend.sh`, `make accept SVC=frontend`; гейт этапа A1
+  - Проверка: на стенде `make status` → `-- frontend --` без `ATTENTION`; `make accept SVC=frontend` → код 0; набор
+    поломок → пойманы все; `P/stage-a1.sh` на свежем стенде → ✗ 0 · Закрывает: AC6 · Зависит от: S4, S5
+
+### Этап A2 — канон и обвязка
+- [ ] **S7** — Канон экосистемы `docs/reference/ecosystem.md` (BCK-07; «Соседям» backend п. 1, strategy; HAR-07 —
+  сторона хаба): контракт API — `openapi.json` на теге бэкенда, потребители держат копию с локом; шаг разбора блока
+  handoff для потребителей API — фаза во `frontend/` и `mobile/` до выкатки ломающего бэкенда, порядок выкатки; кабинет
+  из коробки и первый релиз кабинета на среде; строка `<org>/frontend` по контракту strategy; одна поверхность — один
+  форк; строка бэклога о сверке строки после P6 и P7 SPA
+  - Проверка: grep-список § Проза по файлу → ✗ 0; `make check` → зелёный · Закрывает: AC8 · Зависит от: S6
+- [ ] **S8** — Документы хаба: `CLAUDE.md`, `README.md`, `docs/reference/architecture.md` (схема, сети, данные, роли,
+  «что не в шаблоне»), `runbook.md` (сигналы `-- frontend --`, приёмка кабинета, сбои кабинета и бэкенда),
+  `docs/getting-started.md`
+  - Проверка: grep-список § Проза по этим файлам → ✗ 0; `make check` → зелёный · Закрывает: AC8 · Зависит от: S7
+- [ ] **S9** — Правила и `docs/project/` (SEC-07; «Соседям» security — «не path-based», `read_only`): `traefik-routing`
+  — исключение «один origin для кабинета»; `compose-and-services` — статика без root и только для чтения,
+  init-контейнер, выкатка с зависимостями; `multi-env`, `secrets-and-env`, `make-first`; `docs/project/README.md` и
+  шаблоны — кабинет строкой `frontend` (`hosting: here`, профиль `frontend`)
+  - Проверка: grep-список § Проза по `.claude/rules/` и `docs/project/` → ✗ 0; `make check` → `frontmatter PASS`,
+    зелёный · Закрывает: AC8 · Зависит от: S8
+- [ ] **S10** — Скиллы хаба знают кабинет («Соседям» security — заготовка `/health`, harness — вводные `/add-service`):
+  `add-service` (кабинет из коробки, вариант «следующая кабинетная поверхность», проверка здоровья — по контракту
+  образа), `stack-deep-dive` (канон сабдоменов с исключением, сети, профили), `service-deep-dive`, `init-project`,
+  `de-template` (профиль `frontend`, прунинг, next-steps), `bootstrap-vps`, `smartdev` и `triage` (блок
+  `-- frontend --`); гейт этапа A2
+  - Проверка: grep-список § Проза по `.claude/skills/` → ✗ 0; `make check` → `frontmatter PASS`, зелёный; регресс
+    `P/stage-a1.sh` → ✗ 0 · Закрывает: AC8 · Зависит от: S9
+
+### Этап B — сквозной стенд (после фазы P5 SPA)
+- [ ] **S11** — Контракт образа кабинета сверён: `compose/frontend.yml`, смок, приёмка и канон — против
+  `docs/reference/deployment.md` SPA пункт за пунктом; расхождения исправлены или названы в «Handoff»
+  - Проверка: таблица `P/coverage.md § Образ кабинета` — без пустых строк; на стенде с образом `main` SPA
+    `make accept SVC=frontend` → код 0 · Закрывает: AC1, AC3, AC9 · Зависит от: S10
+- [ ] **S12** — Сквозной прогон на свежем стенде: образы кабинета и бэкенда из registry стенда, первый разворот по
+  канону хаба, сценарий в браузере — вход, обновление сессии, выход с очисткой, раздел «Пользователи»; набор поломок;
+  регресс этапов A1 и A2
+  - Проверка: `P/stage-b.sh` → ✗ 0; сценарий в браузере против стенда → зелёный; отчёт
+    `P/acceptance.md` · Закрывает: AC9 · Зависит от: S11
+- [ ] **S13** — Закрытие: хвосты — строками в `backlog.md`, отчёт в программу (статус фазы, подтверждения критериев,
+  «Handoff»), план удалён; гейт
+  - Проверка: `make check` в свежем worktree → `✓ check clean` · Закрывает: AC9 · Зависит от: S12
+
+## Решения
+- Кабинет — сервис стека из коробки (профиль `frontend`), как сайт, а не образец в `/add-service`: первый релиз
+  кабинета не начинается со сборки compose руками; `/add-service` остаётся следующей кабинетной поверхности.
+- Роутер `/api` адреса кабинета живёт в `compose/frontend.yml` и ссылается на сервис `backend`: всё про адрес
+  кабинета — в одном файле, `/de-template` прунит его целиком, а бэкенд знает о кабинете одно — `HTTP_CORS_ORIGINS`.
+  Ссылку на сервис другого контейнера подтверждает стенд S5; не подтвердит — роутер переезжает в labels бэкенда.
+- Адрес кабинета — литерал `app.${DOMAIN}` в роутерах и в `HTTP_CORS_ORIGINS`, без ключа `.env`: один канонический
+  адрес; согласие трёх мест держит `make validate`, по смыслу — проба `Origin` в смоке и приёмке.
+- NATS — свой файл в профиле `backend`: без шины эталон бэкенда не стартует, секретов у неё нет — отдельный профиль
+  был бы лишней ручкой. Версия образа — та, на которой проверен кит (`testkit` golibinfra версии бэкенда).
+  Аутентификации нет: шина слушает только `backend-net` (internal), в сети — сервисы стека; пересмотр — вынос шины на
+  другой хост или чужой сервис в этой сети.
+- Миграции — init-контейнером `backend-migrate` (имя — как у образа `<репо>-migrate` релиза бэкенда): `backend` ждёт
+  его (`service_completed_successfully`), и `make deploy` ведёт миграции сам. `make bump` прогоняет migrate нового
+  тега отдельным запуском до пересоздания api, затем выкатывает сервис с зависимостями — недостающие postgres и nats
+  поднимаются; возврат на прежний тег — без зависимостей: прежний migrate на новой схеме падает. Проба compose v5.5
+  (24.11): при отказе зависимости `up --force-recreate <svc>` оставляет сервис пересозданным и не запущенным, а
+  `compose run` init-контейнера сервис не трогает и сам поднимает его зависимости.
+- `HTTP_SHUTDOWN_DRAIN_DELAY` не задаётся: экземпляр один, пауза только продлевает простой выкатки;
+  `stop_grace_period` — 35 с по блоку накопителя бэкенда.
+- Гейт разбирает compose на образцовом env (S2) раньше правок compose: без него поломка зависимости или отступа
+  доезжала бы до стенда, а валидатор в свежем worktree проверял бы только YAML.
+- Этап A1 принимается на образе кабинета по контракту — прототипе аудита `M/security/proto/`, если образ
+  `harden-runtime` к S5 не принят: хаб не ждёт соседний трек; этап B повторяет приёмку на настоящем образе.
+- Образы бэкенда стенда — локальной сборкой из `git archive` (как `test/stack` бэкенда), рантайм-стадия — релизного
+  `Dockerfile`: в дереве бэкенда ничего не запускается, SSH-ключ оператора не нужен.
+- Стенд — `ENV=dev`: вне dev эталон бэкенда не стартует с dev-заглушкой писем; ключи «вне dev» проверяет отказ старта
+  при `ENV=prod`, который называет только её.
+- Роутер `frontend` — как у сайта: только `GET` и `HEAD`, с `retry`; без `compress` — ассеты сжимает образ (решение
+  `harden-runtime`), у сжатия один участник. Env образа хаб задаёт по его контракту: `SENTRY_DSN` из ключа `.env` и
+  `SENTRY_ENVIRONMENT=${ENV}`; адреса API и версии выпуска среди ключей нет.
+- Свойства запуска кабинета (только чтение, без привилегий) статикой `make validate` не проверяются: это свойства
+  запущенного контейнера — их держит `make accept SVC=frontend`.
+
+## Открытые вопросы
+- [ ] **Q1** — Контракт образа кабинета взят из плана `harden-runtime` до его приёмки (ключи env без адреса API,
+  сжатие — в образе, из заголовков безопасности образ ставит только CSP): что в нём изменит приёмка — блокирует: S11
+  (S5 идёт по ожиданиям `P/coverage.md`) — к кому: дирижёр, трек `harden-runtime`
+- [ ] **Q2** — Чем идёт сценарий «вход и „Пользователи“» этапа B: e2e SPA (P5) против адреса стенда или отдельный
+  сценарий приёмки — блокирует: S12 — к кому: дирижёр, трек `reference-cabinet`
+
+## Handoff
+- SPA (`harden-runtime`, P7): ожидания хаба к образу кабинета — `P/coverage.md § Образ кабинета`; в `deployment.md`
+  и в порядке первого выпуска handoff — адрес `app.<домен>` и маршрут `/api` → `backend`; из заголовков безопасности
+  образ ставит только CSP; имя сервиса хаба (`infra-svc`) у форка кабинета.
+- Бэкенд (P10): образ с `cmd/seed-admin` не выпускается — первого администратора среды завести нечем; `WHO` — словарь
+  адресатов, по которому хаб разбирает блок; хаб гоняет migrate тега при каждом `make bump` — откат релиза с миграцией
+  кита идёт выкаткой вперёд.
+
+## Где мы сейчас
+План написан и ждёт приёмки дирижёра. Ветка `audit/add-frontend-service` — от `f2199c3`, worktree
+`M/wt-add-frontend-service`; `make check` на исходном дереве — `✓ check clean`, при этом compose без `.env` гейт не
+разбирает (S2). При сборе контекста найдено: `make bump` пересоздаёт сервис с `--no-deps` — init-контейнер миграций
+сам по себе выкатку не спасает (S4); роль `edge` с бэкендом не разбирается (бэклог); бэкенд не выпускает образ
+`seed-admin` («Handoff»). Следующий шаг — S1.
