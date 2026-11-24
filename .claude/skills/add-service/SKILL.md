@@ -163,7 +163,8 @@ CrowdSec общий).
 
 ### 7. Validate + ship
 
-1. Локально: `make validate` — compose-syntax, yamllint, .tpl, .env coverage, умолчания edge.
+1. Локально: `make validate` — compose-syntax (без `.env` — на образцовом env, при всех профилях), закреплённые образы,
+   yamllint, .tpl, .env coverage, умолчания edge.
 2. `make ship MSG="feat(<svc>): add <Service>"` — commit + `make check` (красный → пуш отменён) + push + (на main) ssh-deploy. Канон, не ручной push+deploy.
    Образ сервис-репо: профиль в `COMPOSE_PROFILES` и сразу `make bump SVC=<svc> TAG=<tag>` — профиль без тега роняет
    `make deploy` (FAIL `image tags` в `make doctor`).

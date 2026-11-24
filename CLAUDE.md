@@ -34,7 +34,8 @@
 validate / plan / ship. Живого стека локально нет: приложения и контейнеры — на удалённом VPS
 (один VPS = одна среда). `make ship` пушит и триггерит remote `deploy.sh` по SSH. Ops на VPS
 (`ps`/`logs`/`deploy`/`restart`) — через `scripts/tools/ssh.sh` (connection из `.env.local`, fallback
-`ansible/inventory.ini`). Локальный SKIP authoring-проверок без `.env`/docker — норма, не падение.
+`ansible/inventory.ini`). Локально `make validate` собирает модель стека на образцовом env из `.env.example` при
+всех профилях; SKIP live-проверок `make doctor` без `.env` — норма, не падение.
 
 ## Где это в экосистеме
 

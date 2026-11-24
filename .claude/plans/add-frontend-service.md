@@ -54,9 +54,10 @@ blocked-by: —
   сервис-репо загружены в его dockerd под `127.0.0.1:5000/p9/<svc>:<тег>`, тег без образа получает отказ pull.
   Условия дирижёра: образы стека — те, что закреплены в compose шаблона; перед запуском — 3 ГБ свободной памяти;
   после прогона на машине нет ни контейнера, ни тома, ни сети стенда.
-- **Гейт шага:** `make check` → `✓ check clean` (через `M/heavy.sh`; с S2 гейт зовёт `docker compose config` — и
-  через `M/exclusive.sh`) и проверка шага. **Гейт этапа:** проверки его шагов и регресс прошлых на свежем стенде —
-  `P/stage-<этап>.sh`; исполнитель и, независимо, валидатор.
+- **Гейт шага:** `M/heavy.sh M/exclusive.sh make check` → `✓ check clean` (гейт зовёт `docker compose config`) и
+  проверка шага; поломки против гейта — `M/exclusive.sh P/mutate.sh <набор>` в worktree `M/wt-add-frontend-service-exp`.
+  **Гейт этапа:** проверки его шагов и регресс прошлых на свежем стенде — `P/stage-<этап>.sh`; исполнитель и,
+  независимо, валидатор.
 
 ## Не входит
 - Живой VPS и домен: сертификаты Let's Encrypt, DNS-записи, pull из registry с PAT, ansible-bootstrap — первый деплой
@@ -123,10 +124,12 @@ blocked-by: —
   адрес в `HTTP_CORS_ORIGINS`, бэкенд остановлен, `read_only` снят, образ без CSP и другие) даёт красный `make check`,
   `ATTENTION` или красную приёмку. Проверка: на стенде `make status` → блок без `ATTENTION`;
   `make accept SVC=frontend` → код 0; набор поломок → пойманы все
-- [ ] **AC7** — Гейт разбирает compose и без `.env`: `make check` на рабочей станции собирает модель стека при всех
+- [x] **AC7** — Гейт разбирает compose и без `.env`: `make check` на рабочей станции собирает модель стека при всех
   профилях на образцовом env из `.env.example` и отказывает на зависимости от неизвестного сервиса, `${VAR}` без
   декларации и образе без закреплённой версии. Проверка: в свежем worktree `make check` → `compose syntax PASS`,
   `✓ check clean`; три поломки по одной → `FAIL` с именем проверки
+  - Подтверждено: `make check` → `compose syntax PASS (образцовый env, профили: backend,postgres,site,storage)`,
+    `image pins PASS`, `✓ check clean`; `M/exclusive.sh P/mutate.sh s2` в свежем worktree — 5 поломок, пойманы все
 - [ ] **AC8** — Канон и обвязка хаба — про кабинет и бэкенд правдой: `docs/reference/ecosystem.md` (контракт API —
   `openapi.json` на теге бэкенда, потребители держат копию с локом; блок handoff с адресатом «потребители API» — фаза
   во `frontend/` и `mobile/` до выкатки ломающего бэкенда и порядок выкатки; кабинет из коробки и его первый релиз на
@@ -156,10 +159,13 @@ blocked-by: —
     `P/scenarios/`, `P/coverage.md`. Исходная картина — ✓ 11, ✗ 0: always-on healthy; с профилями
     `postgres,backend` `make deploy` — отказ (`container backend is unhealthy`), бэкенд в петле рестартов на первом
     же недостающем env (телеметрия без `OTEL_SDK_DISABLED`), `wget` из healthcheck в образе нет; стенд снят
-- [ ] **S2** — Гейт разбирает compose без `.env`: `compose syntax` — на образцовом env из `.env.example` при всех
+- [x] **S2** — Гейт разбирает compose без `.env`: `compose syntax` — на образцовом env из `.env.example` при всех
   профилях; образ без закреплённой версии — отказ; пункт бэклога `validate-latest` закрыт
   - Проверка: в worktree `make check` → `compose syntax PASS`; поломки (зависимость от неизвестного сервиса, `${VAR}`
     без декларации, `:latest`) → `FAIL` каждая · Закрывает: AC7 · Зависит от: —
+  - Сделано: `scripts/tools/validate.sh` — без `.env` модель стека собирается на образцовом env при всех профилях,
+    новая проверка `image pins` (`:latest` и образ без версии); поломки `P/mutations/s2.txt` — 5 из 5:
+    `compose syntax` ×2, `.env coverage`, `image pins` ×2; пункт бэклога `validate-latest` удалён
 - [ ] **S3** — Бэкенд по контракту бэкенд-шаблона («Соседям» backend п. 3, security — `HTTP_CORS_ORIGINS`):
   `compose/backend.yml` — проверка здоровья бинарём, env (в том числе адрес кабинета для `Origin`), init-контейнер
   `backend-migrate`, срок остановки; `compose/nats.yml` — JetStream в сети `backend-net`; секция `profile backend` в
@@ -269,5 +275,6 @@ blocked-by: —
   кита идёт выкаткой вперёд.
 
 ## Где мы сейчас
-План принят дирижёром 24.11, идёт этап A1. S1 закрыт: стенд `P/stand.sh` работает, исходная картина `f2199c3`
-записана (`P/baseline.log`), покрытие — `P/coverage.md`. Следующий шаг — S2: гейт разбирает compose без `.env`.
+План принят дирижёром 24.11, идёт этап A1. Закрыты S1 (стенд `P/stand.sh`, исходная картина `P/baseline.log`,
+покрытие `P/coverage.md`) и S2 (гейт собирает модель стека без `.env` и держит закреплённые образы). Следующий шаг —
+S3: `compose/backend.yml` и `compose/nats.yml` по контракту бэкенд-шаблона.

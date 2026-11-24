@@ -16,8 +16,6 @@
   `scripts/tools/smoke.d/30-edge.sh`.
 - **landing-start-interval** — заглушка после пересоздания до первой пробы здоровья (интервал 30 с, без
   `start_interval`) отвечает 500 от edge. Триггер: форк без сайта, у которого корень — заглушка.
-- **validate-latest** — `:latest` не ловит ни одна проверка, хотя `CLAUDE.md` называет `make validate`; без `.env`
-  `compose syntax` — SKIP. Триггер: правка `scripts/tools/validate.sh`.
 - **edge-defaults-file** — статика `edge defaults` не читает роутеры file-провайдера (`configs/traefik/dynamic/`):
   роутер без `crowdsec@file` или без `Host` там пройдёт гейт. Триггер: первый роутер в file-провайдере.
 - **deploy-pull-fail** — `make deploy` продолжает на прежней ревизии, когда `git pull --ff-only` отказал, без строки

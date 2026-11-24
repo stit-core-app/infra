@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Pre-deploy gate: compose syntax + yamllint + .tpl render + .env.example
-# coverage + frontmatter (skills/rules) + умолчания безопасности edge + синтаксис
-# шелл-скриптов стека и форма расписаний.
+# Pre-deploy gate: compose syntax (без .env — на образцовом env, при всех профилях) +
+# закреплённые образы + yamllint + .tpl render + .env.example coverage + frontmatter
+# (skills/rules) + умолчания безопасности edge + синтаксис шелл-скриптов стека и форма
+# расписаний.
 # Concise-by-default (строка на проверку + каноничный хвост):
 #   OK              — все проверки прошли/skip
 #   FAIL: <чеки>    — список упавших, exit 1
@@ -35,26 +36,70 @@ if [ -f .env ] && ! env_cap=$(bash scripts/preflight-env.sh form 2>&1); then
   env_err=$(printf '%s\n' "$env_cap" | sed -n 's/^ENV-ERR: //p' | head -n 1)
 fi
 
-# 1. compose syntax
+# 1. compose syntax. С .env (VPS) модель собирается на нём — на включённых профилях. Без
+#    .env (рабочая станция) — при всех профилях на образцовом env: каждый ключ
+#    .env.example, активный или закомментированный, со значением примера или заглушкой.
+#    COMPOSE_PROFILES примера не берётся — профили называют сами фрагменты; замок не-прод
+#    пуст: его включает только значение формы 'user:hash'.
+sample_env() {
+  awk '
+    /^#? ?[A-Z_][A-Z0-9_]*=/ {
+      line = $0; sub(/^#? ?/, "", line)
+      key = line; sub(/=.*/, "", key); val = substr(line, length(key) + 2)
+      if (key == "COMPOSE_PROFILES" || key == "STAGING_BASIC_AUTH_USERS" || (key in seen)) next
+      seen[key] = 1
+      print key "=" (val == "" ? "sample" : val)
+    }' .env.example
+  printf 'COMPOSE_PROFILES=%s\n' "$(sed -nE 's/^[[:space:]]*profiles:[[:space:]]*\[(.*)\].*/\1/p' compose/*.yml |
+    tr ',' '\n' | tr -d " \"'" | sort -u | paste -sd, -)"
+}
 if ! command -v docker >/dev/null; then
   rec "compose syntax" SKIP "docker не установлен" "docker не установлен — пропускаем"
-elif [ ! -f .env ]; then
-  rec "compose syntax" SKIP "нет .env" ".env отсутствует — для подстановок нужен реальный .env"
 elif [ -n "$env_err" ]; then
   rec "compose syntax" FAIL "$env_err" "$env_cap"
+elif [ ! -f .env ] && [ ! -f .env.example ]; then
+  rec "compose syntax" SKIP "нет .env и .env.example" "собрать модель стека не на чем"
 else
   args=(-f docker-compose.yml)
   for f in compose/*.yml; do [ -f "$f" ] && args+=(-f "$f"); done
-  if cap=$(docker compose "${args[@]}" --env-file .env config -q 2>&1); then
-    rec "compose syntax" PASS "" "OK"
+  if [ -f .env ]; then
+    envf=.env; note=""
+  else
+    envf=$(mktemp); sample_env > "$envf"
+    note="образцовый env, профили: $(sed -n 's/^COMPOSE_PROFILES=//p' "$envf")"
+  fi
+  if cap=$(docker compose "${args[@]}" --env-file "$envf" config -q 2>&1); then
+    rec "compose syntax" PASS "$note" "OK${note:+ — $note}"
   elif echo "$cap" | grep -qi 'cannot connect to the docker daemon\|is the docker daemon running'; then
     rec "compose syntax" SKIP "docker daemon недоступен" "$cap"
   else
-    rec "compose syntax" FAIL "" "$cap"
+    rec "compose syntax" FAIL "$(printf '%s\n' "$cap" | grep -v 'level=warning' | head -n 1)" "$cap"
   fi
+  [ "$envf" = .env ] || rm -f "$envf"
 fi
 
-# 2. yamllint configs/ compose/
+# 2. Образы закреплены: у image — тег версии или digest, не :latest и не пусто. Тег образа
+#    сервис-репо — ${<SVC>_TAG} из .env; значение :latest в самом .env проверка не видит.
+pin_bad=()
+while IFS= read -r line; do
+  [ -n "$line" ] && pin_bad+=("$line")
+done < <(awk '
+  /^[ \t]*image:/ {
+    ref = $2; gsub(/["\047]/, "", ref)
+    if (ref ~ /@sha256:[0-9a-f]+$/) next
+    n = split(ref, part, "/"); last = part[n]; tag = ""
+    if (index(last, ":")) { tag = last; sub(/^[^:]*:/, "", tag) }
+    if (tag == "") print FILENAME ": " ref " — образ без версии"
+    else if (tag == "latest") print FILENAME ": " ref " — :latest"
+  }' docker-compose.yml compose/*.yml | sort)
+if [ ${#pin_bad[@]} -eq 0 ]; then
+  rec "image pins" PASS "" "OK — у каждого image тег версии или digest"
+else
+  detail=$(printf '%s\n' "${pin_bad[@]}")
+  rec "image pins" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"
+fi
+
+# 3. yamllint configs/ compose/
 if ! command -v yamllint >/dev/null; then
   rec "yamllint" SKIP "не установлен" "yamllint не установлен (pip install yamllint)"
 else
@@ -66,7 +111,7 @@ else
   fi
 fi
 
-# 3. .tpl rendering
+# 4. .tpl rendering
 shopt -s globstar nullglob
 tpls=(configs/**/*.tpl)
 if [ ${#tpls[@]} -eq 0 ]; then
@@ -91,7 +136,7 @@ else
 fi
 shopt -u globstar nullglob
 
-# 4. .env.example coverage
+# 5. .env.example coverage
 if [ ! -f .env.example ]; then
   rec ".env coverage" FAIL ".env.example отсутствует" ".env.example отсутствует"
 else
@@ -109,7 +154,7 @@ else
   fi
 fi
 
-# 5. frontmatter YAML (skills + rules) — невалидный ломает Gitea-рендер
+# 6. frontmatter YAML (skills + rules) — невалидный ломает Gitea-рендер
 #    (типичный кейс — ': ' в незакавыченном description). Авторитетно — python3+yaml;
 #    нет его — дешёвый awk-fallback ловит тот же класс (guard работает и на голом окружении).
 fm_files=()
@@ -158,7 +203,7 @@ else
   fi
 fi
 
-# 6. Умолчания безопасности edge — по тексту compose/ и configs/, без docker и .env:
+# 7. Умолчания безопасности edge — по тексту compose/ и configs/, без docker и .env:
 #    то, что снаружи выглядит рабочим стеком, а запрос пускает мимо edge.
 #    Пределы — проверка читает текст, а не разобранный YAML и не итог `compose config`:
 #      - роутеры видит только в labels сервисов compose; роутеры file-провайдера
@@ -268,7 +313,7 @@ else
   rec "edge defaults" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"
 fi
 
-# 7. Скрипты стека и расписания. Синтаксическую ошибку в задании расписания деплой не
+# 8. Скрипты стека и расписания. Синтаксическую ошибку в задании расписания деплой не
 #    видит: задание падает в свой час. Строку расписания не той формы crond пропускает
 #    молча. Интерпретатор — по первой строке файла; расписание — пять полей времени и
 #    команда, файл задания edge (/opt/edge/<имя> — каталог configs/crowdsec) существует.
