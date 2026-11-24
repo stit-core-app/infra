@@ -124,7 +124,8 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
   `frontend` и `site`); бот добавляется `/add-service` по карте сервисов `docs/project/stack.md`.
 - **Кабинет** — сервис `frontend` на `app.${DOMAIN}`; его API — `/api` того же адреса, edge ведёт его на бэкенд
   (один origin: без CORS, cookie сессии — host-only), а бэкенд сверяет `Origin` с `HTTP_CORS_ORIGINS` — тем же
-  адресом. API для остальных потребителей — `api.${DOMAIN}`.
+  адресом. API для остальных потребителей — `api.${DOMAIN}`. Смок — блок `-- frontend --`, приёмка —
+  `make accept SVC=frontend`.
 - **Сайт** — сервис `site` на корне `${DOMAIN}`, `www` — 301 на корень. Его контракт —
   `docs/reference/infra-handoff.md` в `<org>/site`; хаб выполняет его стеком: `compose/site.yml`, middleware
   edge, журнал доступа, CrowdSec с allowlist ботов, смок `-- site --` и приёмка `make accept SVC=site`.
@@ -152,7 +153,8 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
    обновляются по новому реестру сразу. Политику `robots.txt` нового образа allowlist получает шагом 6 —
    `make bump SVC=site` завершает выкатку сайта недостающими списками и снимает списки закрытых ботов.
 8. Сайт — `make accept SVC=site` (код 0) после каждой выкатки; `make status` — блоки `-- edge --` и
-   `-- site --` без `ATTENTION`. Что значит каждый ✗ и `ATTENTION` — `docs/reference/runbook.md`.
+   `-- site --` без `ATTENTION`; кабинет — `make accept SVC=frontend` и блок `-- frontend --`. Что значит каждый ✗ и
+   `ATTENTION` — `docs/reference/runbook.md`.
 
 **Первый релиз сайта на среде** — `ACTION` длиннее:
 

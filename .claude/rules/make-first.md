@@ -25,7 +25,7 @@ paths:
 | | `migrate SVC= CMD=` | миграции init-контейнером `<svc>-migrate` разовым запуском: `CMD` — `version`, `up` или `down`, `TAG=` — образ другого релиза; откат релиза с миграцией — `down`, затем `bump` на прежний тег |
 | | `backup` / `restore-pg SNAPSHOT=` | one-shot backup / restore postgres из restic |
 | | `allowlist` | allowlist ботов в CrowdSec: сети вендоров по `configs/crowdsec/ai-bots.sources` и `robots.txt` сайта |
-| | `accept SVC=site` | приёмка сайта после деплоя машиной (требования контракта сайта `infra-handoff.md` § Edge и § Боты, профиль среды — у контейнера); код 0 — зелёная |
+| | `accept SVC=site` / `accept SVC=frontend` | приёмка после деплоя машиной: сайта — по контракту сайта `infra-handoff.md` § Edge и § Боты (профиль среды — у контейнера), кабинета — по контракту его образа и канону хаба (запуск, адрес, заголовки, один origin); код 0 — зелёная |
 | INTEL | `status` / `search Q= [P=]` | cockpit-сводка (локальный `status.sh` + серверный смок `== Server ==` по SSH при `.env.local`) / поиск по compose+configs+scripts+docs |
 | PROVISION | `new-env` | bootstrap `.env` на чистом VPS |
 | SETUP | `setup` | симлинк git-хуков (commit-msg, pre-commit) в `.git/hooks/` + PyYAML для frontmatter-проверки |

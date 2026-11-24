@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Приёмка сервиса после деплоя — машиной, на VPS: make accept SVC=site. Проверки — по контракту
+# Приёмка сервиса после деплоя — машиной, на VPS: make accept SVC=site|frontend. Кабинет принимает
+# scripts/tools/accept-frontend.sh, сайт — этот файл. Проверки сайта — по контракту
 # сайта (infra-handoff.md в <org>/site, § Edge и § Боты) в профиле среды, который приёмка
 # берёт у запущенного контейнера: замок (staging@file в цепочке роутера site) — не-прод, без
 # замка — прод. На не-прод edge без пароля отвечает 401 на всё, поэтому страницы, формы адреса и
@@ -19,7 +20,11 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 
 svc=${1:-}
-[ "$svc" = site ] || { echo "приёмка есть у сервиса site: make accept SVC=site" >&2; exit 2; }
+case "$svc" in
+  site) ;;
+  frontend) exec bash scripts/tools/accept-frontend.sh ;;
+  *) echo "приёмка есть у сервисов site и frontend: make accept SVC=site|frontend" >&2; exit 2 ;;
+esac
 [ "$(docker inspect -f '{{.State.Running}}' site 2>/dev/null)" = true ] ||
   { echo "контейнер site не запущен — make bump SVC=site TAG=<тег> (docs/reference/runbook.md)" >&2; exit 2; }
 

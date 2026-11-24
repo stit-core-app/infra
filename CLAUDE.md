@@ -111,7 +111,7 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 | | `migrate SVC= CMD=` | миграции init-контейнером `<svc>-migrate` разовым запуском: `CMD` — `version`, `up` или `down`, `TAG=` — образ другого релиза; откат релиза с миграцией — `down`, затем `bump` на прежний тег |
 | | `backup` / `restore-pg SNAPSHOT=` | one-shot backup / restore postgres из restic |
 | | `allowlist` | allowlist ботов в CrowdSec: сети вендоров по `ai-bots.sources` и `robots.txt` сайта |
-| | `accept SVC=site` | приёмка сайта после деплоя машиной: смок edge и сайта, адрес, методы, заголовки, форма, UA-проба, журнал, отказ WAF; профиль среды — у контейнера |
+| | `accept SVC=site` / `accept SVC=frontend` | приёмка после деплоя машиной. Сайт: смок edge и сайта, адрес, методы, заголовки, форма, UA-проба, журнал, отказ WAF; профиль среды — у контейнера. Кабинет: запуск без привилегий, смок `-- frontend --`, адрес, заголовки, один origin с API |
 | INTEL | `status` / `search Q= [P=]` | cockpit-сводка / поиск по compose+configs+scripts+docs |
 | PROVISION | `new-env` | bootstrap `.env` на чистом VPS |
 | SETUP | `setup` | git-хуки (commit-msg + pre-commit) + PyYAML для frontmatter-проверки |
@@ -168,6 +168,7 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 - После выкатки сайта — `make accept SVC=site`. Другая версия реестра в строке `AI-BOTS` его handoff —
   `make bots-sources` и `make allowlist`; allowlist первого релиза и новой политики `robots.txt` строит сам
   `make bump SVC=site` (порядок — `docs/reference/ecosystem.md § Handoff-блок релиза`).
+- После выкатки кабинета — `make accept SVC=frontend`.
 - Любая новая `${VAR}` в compose/configs — в `.env.example` сразу.
 - Бамп инфра-образа (литеральная версия в `compose/<svc>.yml`) — отдельным коммитом после явного OK;
   тег образа сервис-репо — `make bump`.

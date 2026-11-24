@@ -20,6 +20,10 @@ Common failure modes на проектном VPS и что делать. Ordered
 | | `edge — allowlist ботов: N из M …` (нет, старше 8 дн, сетей вне предела, лишние) | `make allowlist`; его WARN — «Allowlist ботов в CrowdSec» |
 | | `edge — задание идёт … дольше своего срока`, `сверка прервана`, `… не отвечает`, `нет списка источников`, `в образе нет ssl_client` | «Allowlist ботов в CrowdSec» |
 | | `edge — под баном боты: …` | адрес из allowlist или PTR поисковика без списка сетей под баном: снять — `docker exec crowdsec cscli decisions delete --ip <адрес>`; причина — «Бан адреса поисковика» |
+| `-- frontend --` | `frontend не healthy` | `make logs SVC=frontend`: env вне формата — строка лога называет ключ (`FRONTEND_SENTRY_DSN` в `.env`) |
+| | `кабинет: / через edge — …` | 500 сразу после выкатки — Traefik ещё не перечитал контейнер (до ~2 с), повтори `make status`; без CSP — образ не по контракту; остальное назовёт `make accept SVC=frontend` |
+| | `кабинет: /api отвечает не бэкенд` | `make ps`: контейнер `backend` не запущен или не healthy — «Backend в restart-loop»; роутер `frontend-api` снят — `compose/frontend.yml`, `make validate` (`cabinet origin`) |
+| | `кабинет: бэкенд отвергает Origin` | `HTTP_CORS_ORIGINS` бэкенда — не адрес кабинета: `make validate` (`cabinet origin`), затем `make deploy` |
 | `-- site --` | `site не отвечает на /healthz` | «Сайт не поднимается или на его адресах не сайт» |
 | | `не-прод без замка — сайт открыт без пароля` | `STAGING_BASIC_AUTH_USERS` в `.env`, `make deploy` — «Не-прод среда сайта» |
 | | `не-прод: / через edge — …`, `прод: / через edge — …` | 5xx или страница заглушки — «Сайт не поднимается или на его адресах не сайт»; 429 — «Edge отвечает 429 на всех адресах»; остальное назовёт `make accept SVC=site` |
@@ -48,6 +52,21 @@ Common failure modes на проектном VPS и что делать. Ordered
 | UA-проба | бот из `ai-bots.sources` получил не тот ответ, что без UA: `docker exec crowdsec cscli decisions list` |
 | CrowdSec и журнал | постоверфлоу `rdns`, `seo-bots-whitelist` — коллекция `crowdsecurity/linux` в `compose/crowdsec.yml`; ключи записи журнала — `accessLog` в `configs/traefik/traefik.yml.tpl`; адрес под решением не 429 — bouncer в `middlewares.yml.tpl` |
 | edge | порт Traefik кроме 80 и 443, открытые dashboard или API — `compose/traefik.yml` и static-конфиг (`make validate`, `edge defaults`) |
+
+## Приёмка кабинета: `make accept SVC=frontend`
+
+Проверки по контракту образа кабинета (`docs/reference/deployment.md` в `<org>/frontend`) и канону хаба — машиной;
+`.env` не читает: адрес кабинета берёт у роутера `frontend`, адрес API — у роутера `backend`. Код 0 — всё зелёное.
+Пробы API — без учётных данных, на несуществующий путь; проба с чужим `Origin` оставляет у бэкенда строку WARN и
+счёт в `http_origin_rejections_total`.
+
+| раздел с ✗ | что делать |
+|---|---|
+| сервис и запуск | `read_only`, `tmpfs`, `cap_drop`, `security_opt` — ключи `compose/frontend.yml`; процесс от root — образ не по контракту (задача `<org>/frontend`) |
+| смок кабинета | таблица `ATTENTION` выше |
+| адрес | 404 вместо 200 — роутер `frontend` (`Host` в `compose/frontend.yml`); `POST` или `TRACE` — 200: правило роутера — только `GET` и `HEAD` |
+| заголовки | четыре заголовка edge — `secure-headers@file` в цепочке роутера `frontend`; CSP, сжатие и кеш ассетов — образ |
+| один origin | `/api` — не бэкенд или чужой `Origin` прошёл — роутер `frontend-api` и `HTTP_CORS_ORIGINS` бэкенда (`make validate`, `cabinet origin`) |
 
 ## Сервис падает на пустых секретах
 

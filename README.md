@@ -49,7 +49,7 @@ Claude Code работает в каждом репо его скиллами, �
 | **Storage** | Silo — форк MinIO (S3 + Console) | profile `storage` |
 | **Backup** | restic + pg_dumpall + crond (alpine), daily → restic-репо | profile `storage` |
 | **App** | backend, образ из registry (`REGISTRY_HOST`, дефолт `git.stit.tech`) | profile `backend` |
-| **Cabinet** | кабинет `<org>/frontend` на `app.${DOMAIN}`, его `/api` — бэкенду (один origin) — `compose/frontend.yml` | profile `frontend` |
+| **Cabinet** | кабинет `<org>/frontend` на `app.${DOMAIN}`, его `/api` — бэкенду (один origin) — `compose/frontend.yml`; приёмка — `make accept SVC=frontend` | profile `frontend` |
 | **Site** | индексируемый сайт `<org>/site` на корне `${DOMAIN}` (`www` → корень) — `compose/site.yml`; приёмка — `make accept SVC=site` | profile `site` |
 
 Always-on поднимается на identity + ACME из `.env`; остальное — opt-in через

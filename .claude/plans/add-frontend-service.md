@@ -134,12 +134,14 @@ blocked-by: —
   - Подтверждено: `M/exclusive.sh P/stand.sh run s4` → ✓ 50, ✗ 0: `-mig` — migrate раньше пересоздания api, схема
     7 → 8; `-badmig` — код ≠ 0, тег и контейнер api прежние, `/health` 200; откат — `make migrate SVC=backend
     CMD=down TAG=v1.0.0-mig`, затем `make bump` на `v1.0.0` → схема 7, api healthy
-- [ ] **AC6** — Смок и приёмка кабинета — машиной: `make status` печатает блок `-- frontend --` (liveness, `/` через
+- [x] **AC6** — Смок и приёмка кабинета — машиной: `make status` печатает блок `-- frontend --` (liveness, `/` через
   edge, API кабинета: отвечает бэкенд и принимает `Origin` кабинета) без `ATTENTION` на здоровом стенде;
   `make accept SVC=frontend` — код 0; каждая поломка набора `P/coverage.md § Поломки` (роутер `/api` снят, чужой
   адрес в `HTTP_CORS_ORIGINS`, бэкенд остановлен, `read_only` снят, образ без CSP и другие) даёт красный `make check`,
   `ATTENTION` или красную приёмку. Проверка: на стенде `make status` → блок без `ATTENTION`;
   `make accept SVC=frontend` → код 0; набор поломок → пойманы все
+  - Подтверждено: `M/exclusive.sh P/stand.sh run s6` → ✓ 40, ✗ 0: блок `-- frontend --` без `ATTENTION`, приёмка —
+    код 0 (25 проверок); 11 поломок набора на стенде и 8 статических (`P/mutations/s5.txt`) — пойманы все
 - [x] **AC7** — Гейт разбирает compose и без `.env`: `make check` на рабочей станции собирает модель стека при всех
   профилях на образцовом env из `.env.example` и отказывает на зависимости от неизвестного сервиса, `${VAR}` без
   декларации и образе без закреплённой версии. Проверка: в свежем worktree `make check` → `compose syntax PASS`,
@@ -216,9 +218,13 @@ blocked-by: —
     `DOMAIN` — отказ при профиле `frontend`, `make new-env`; `make validate` — проверка `cabinet origin`; канон,
     правила, `docs/project/`, скиллы — по факту. Стенд `P/scenarios/s5.sh` на прототипе образа → ✓ 58, ✗ 0;
     поломки `P/mutations/s5.txt` — 8 из 8
-- [ ] **S6** — Смок и приёмка кабинета машиной: `smoke.d/90-frontend.sh`, `make accept SVC=frontend`; гейт этапа A1
+- [x] **S6** — Смок и приёмка кабинета машиной: `smoke.d/90-frontend.sh`, `make accept SVC=frontend`; гейт этапа A1
   - Проверка: на стенде `make status` → `-- frontend --` без `ATTENTION`; `make accept SVC=frontend` → код 0; набор
     поломок → пойманы все; `P/stage-a1.sh` на свежем стенде → ✗ 0 · Закрывает: AC6 · Зависит от: S4, S5
+  - Сделано: смок `-- frontend --` (здоровье по HEALTHCHECK образа, `/` через edge с CSP образа, `/api` — бэкенд,
+    `Origin` кабинета бэкенд пропускает) и приёмка `scripts/tools/accept-frontend.sh` за `make accept SVC=frontend`
+    (запуск, смок, адрес, заголовки, один origin); словарь вербов, `architecture.md` — по факту. Стенд
+    `P/scenarios/s6.sh` → ✓ 40, ✗ 0; `P/coverage.md § Поломки` — пойман весь набор; гейт этапа `P/stage-a1.sh` → ✗ 0
 
 ### Этап A2 — канон и обвязка
 - [ ] **S7** — Канон экосистемы `docs/reference/ecosystem.md` (BCK-07; «Соседям» backend п. 1, strategy; HAR-07 —
@@ -308,6 +314,12 @@ blocked-by: —
   сверяет `Origin` с `https://app.<DOMAIN>` буквально, и изменяющие запросы кабинета с cookie получили бы 403.
 - Сразу после `make bump` edge до ~2 с отвечает 500, пока Traefik не перечитал контейнеры (`providersThrottleDuration`,
   static-конфиг — «Сначала спросить»): свойство стека, а не кабинета — смок и приёмка S6 ждут ответа адреса.
+- Пробы API у смока и приёмки — без учётных данных: `POST` на несуществующий путь `/api/…` с cookie сессии
+  (`access_token` — имя из контракта API) данных не меняет. Пробу с чужим `Origin` делает только приёмка: каждая
+  оставляет у бэкенда WARN и счёт в `http_origin_rejections_total`, а смок зовут часто. Процессы кабинета приёмка
+  смотрит `docker top` с хоста: инструментов в образе контракт не обещает.
+- Приёмка кабинета — свой файл `scripts/tools/accept-frontend.sh`, `accept.sh` передаёт ему `SVC=frontend`: приёмка
+  сайта не тронута — стенд трека сайт не поднимает и её регресс не проверил бы.
 - Слово дирижёра (24.11). Контракт образа кабинета принят: перед S5 сверяется таблица `deployment.md` ветки
   `audit/harden-runtime`; пока образ не принят, S5 идёт на прототипе, расхождения — в «Handoff» для S11. Этап B идёт
   сценариями SPA из P5 против адреса стенда, второго набора сценариев нет. Роль `edge` с бэкендом чинится в S3, если
@@ -329,6 +341,7 @@ blocked-by: —
 План принят дирижёром 24.11, идёт этап A1. Закрыты S1 (стенд `P/stand.sh`, исходная картина `P/baseline.log`,
 покрытие `P/coverage.md`), S2 (гейт собирает модель стека без `.env` и держит закреплённые образы), S3 (бэкенд-шаблон
 поднимается стеком хаба: миграции init-контейнером, NATS, env по контракту), S4 (`make bump` ведёт миграции, верб
-`make migrate`, runbook отката) и S5 (кабинет в стеке на прототипе образа: `compose/frontend.yml`, `/api` адреса
-кабинета → бэкенд, `cabinet origin` в `make validate`). Следующий шаг — S6: смок `-- frontend --`,
-`make accept SVC=frontend`, набор поломок и гейт этапа `P/stage-a1.sh`.
+`make migrate`, runbook отката), S5 (кабинет в стеке на прототипе образа: `compose/frontend.yml`, `/api` адреса
+кабинета → бэкенд, `cabinet origin` в `make validate`) и S6 (смок `-- frontend --`, `make accept SVC=frontend`, набор
+поломок; гейт этапа `P/stage-a1.sh` → ✗ 0). Этап A1 сделан и ждёт валидатора; следующий — этап A2, шаг S7: канон
+экосистемы `docs/reference/ecosystem.md`.

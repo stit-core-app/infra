@@ -156,12 +156,13 @@ allowlist: ## allowlist ботов в CrowdSec: сети вендоров по a
 	@if [ -f .env ]; then docker exec crowdsec sh /opt/edge/bots-allowlist.sh; \
 	else bash scripts/tools/ssh.sh exec make allowlist; fi
 
-# Приёмка после деплоя — проверки по контракту сайта (infra-handoff.md в <org>/site) машиной, в
+# Приёмка после деплоя — машиной. Сайт — по контракту сайта (infra-handoff.md в <org>/site), в
 # профиле среды (прод или не-прод за замком): смок edge и сайта, адрес, записи Host, методы,
-# заголовки, лимит формы, UA-проба по ai-bots.sources, журнал, отказ WAF. .env не читает: домен и
-# среду берёт у запущенного контейнера.
-accept: ## приёмка сервиса после деплоя (на VPS; с workstation — через ssh): make accept SVC=site
-	@if [ -z "$(SVC)" ]; then echo "usage: make accept SVC=site"; exit 2; fi
+# заголовки, лимит формы, UA-проба по ai-bots.sources, журнал, отказ WAF. Кабинет — по контракту
+# его образа и канону хаба: запуск без привилегий, смок кабинета, адрес, заголовки, один origin с
+# API. .env не читает: адреса и среду берёт у запущенных контейнеров.
+accept: ## приёмка сервиса после деплоя (на VPS; с workstation — через ssh): make accept SVC=site|frontend
+	@if [ -z "$(SVC)" ]; then echo "usage: make accept SVC=site|frontend"; exit 2; fi
 	@if [ -f .env ]; then bash scripts/tools/accept.sh $(SVC); \
 	else bash scripts/tools/ssh.sh exec make accept SVC=$(SVC); fi
 

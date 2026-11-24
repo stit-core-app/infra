@@ -133,10 +133,10 @@ laptop оператора                          VPS
   `== Critical ==` (upstream/deploy-drift), активные планы из `.claude/plans/` (`validate-plan.sh --summary`).
 - **Серверный смок** (`== Server ==`): host-витали (load / RAM / swap / disk / OOM) + здоровье
   контейнеров (unhealthy / exited / restart-loop, автодискавери из `docker ps`) + edge (журнал доступа,
-  его разбор CrowdSec, allowlist и баны ботов) + сайт (liveness, ответ `/` по среде, `robots.txt`,
-  `sitemap.xml`). Бежит **на хосте** — `scripts/tools/smoke-run.sh` гоняет drop-in
-  `scripts/tools/smoke.d/*.sh` по порядку (`10-host`, `20-containers`, `30-edge`, `90-site`; `90-<svc>` —
-  bespoke-сигнал сервиса).
+  его разбор CrowdSec, allowlist и баны ботов) + кабинет (liveness, `/` через edge, API кабинета: отвечает
+  бэкенд и принимает `Origin` кабинета) + сайт (liveness, ответ `/` по среде, `robots.txt`, `sitemap.xml`).
+  Бежит **на хосте** — `scripts/tools/smoke-run.sh` гоняет drop-in `scripts/tools/smoke.d/*.sh` по порядку
+  (`10-host`, `20-containers`, `30-edge`, `90-frontend`, `90-site`; `90-<svc>` — bespoke-сигнал сервиса).
 
 `.env`-sentinel (как у ops-вербов): на VPS (есть `.env`) смок бежит локально; с workstation
 (`.env.local`) — через `scripts/tools/ssh.sh smoke`; нет connection / VPS недоступен → `== Server == SKIP`.
@@ -147,7 +147,8 @@ smartdev → чейн в `triage`). Смок расширяется добавл
 `make accept SVC=site` — приёмка сайта после выкатки машиной (по контракту сайта, `infra-handoff.md`): смок
 edge и сайта, форма адреса, записи `Host`, методы, заголовки, лимит формы, UA-проба по `ai-bots.sources`,
 запись журнала, отказ WAF. Профиль среды (прод или не-прод за замком) приёмка берёт у контейнера, `.env` не
-читает; код 0 — всё зелёное.
+читает; код 0 — всё зелёное. `make accept SVC=frontend` — приёмка кабинета по контракту его образа и канону хаба:
+запуск без привилегий, смок кабинета, адрес, заголовки, один origin с API; адреса — у запущенных контейнеров.
 
 ## Multi-host split (opt-in)
 
