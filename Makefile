@@ -1,4 +1,4 @@
-.PHONY: help validate doctor check ship deploy render env-form ps logs restart recreate build bump backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
+.PHONY: help validate doctor check ship deploy render env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
 
 SHELL := /usr/bin/env bash
 
@@ -53,7 +53,7 @@ render: ## envsubst для configs/**/*.tpl из .env
 #
 # Форма .env проверяется раньше, чем его прочтут compose и шелл скрипта: на строке не той
 # формы они сами печатают её кусок — хеш замка, пароль. Без .env проверять нечего.
-ps logs restart recreate build bump restore-pg: env-form
+ps logs restart recreate build bump migrate restore-pg: env-form
 env-form:
 	@bash scripts/preflight-env.sh form
 
@@ -84,13 +84,18 @@ build: ## пересобрать образ сервиса с build-context (н�
 # (UPPER_SNAKE). Верб правит .env на VPS и пересоздаёт сервис —
 # compose сам подтянет отсутствующий образ (pull policy=missing) — и ждёт
 # healthy: образ, который не поднялся за 90 с, — отказ верба, а не «успех».
+# Init-контейнер миграций сервиса (<svc>-migrate, образ <репо>-migrate релиза) нового тега
+# идёт раньше, разовым запуском: его отказ — отказ верба, а сервис не тронут; при отказе
+# зависимости up уже пересоздал бы сервис и оставил его не запущенным. Сервис выкатывается
+# с зависимостями — недостающие (postgres и nats бэкенда) поднимаются.
 # Отказ не оставляет среду на несостоявшемся теге: прежний тег возвращается
-# в .env (иначе на нём падает следующий make deploy), и сервис поднимается на нём.
+# в .env (иначе на нём падает следующий make deploy), и сервис поднимается на нём — без
+# зависимостей: прежний migrate схему новее своей не знает и падает.
 # Выкатку сайта завершает шаг allowlist ботов, как у make deploy: недостающие списки и те,
 # что старше шести дней, по robots.txt нового образа, лишние снимаются. Без него первый
 # релиз (профиль site и сразу bump) оставался бы без allowlist до расписания. Отказ
 # источника верб не роняет.
-bump: ## бамп image-тега через .env (<SVC>_TAG) + recreate, ждёт healthy; отказ — возврат на прежний тег; site — и allowlist ботов: make bump SVC=backend TAG=v1.2.3
+bump: ## бамп image-тега через .env (<SVC>_TAG): миграции <svc>-migrate нового тега, recreate с зависимостями, ждёт healthy; отказ — возврат на прежний тег; site — и allowlist ботов: make bump SVC=backend TAG=v1.2.3
 	@if [ -z "$(SVC)" ] || [ -z "$(TAG)" ]; then echo 'usage: make bump SVC=<name> TAG=<tag>'; exit 2; fi
 	@if [ -f .env ]; then \
 		var=$$(echo "$(SVC)" | tr '[:lower:]-' '[:upper:]_')_TAG; \
@@ -99,23 +104,45 @@ bump: ## бамп image-тега через .env (<SVC>_TAG) + recreate, ждё�
 		elif grep -q "^# $$var=" .env; then sed -i "s|^# $$var=.*|$$var=$(TAG)|" .env; \
 		else printf '%s=%s\n' "$$var" "$(TAG)" >> .env; fi; \
 		echo "→ $$var=$(TAG) (.env)"; \
-		up="docker compose $(COMPOSE_ARGS) up -d --no-deps --wait --wait-timeout 90"; \
+		compose="docker compose $(COMPOSE_ARGS)"; up="$$compose up -d --wait --wait-timeout 90"; \
+		back() { [ -n "$$old" ] && [ "$$old" != "$(TAG)" ] && sed -i "s|^$$var=.*|$$var=$$old|" .env; }; \
+		init="$(SVC)-migrate"; $$compose config --services | grep -qx "$$init" || init=""; \
+		if [ -n "$$init" ]; then \
+			echo "→ $$init:$(TAG) — миграции до замены $(SVC)"; \
+			if ! $$compose run --rm "$$init"; then \
+				if back; then echo "ERR: $$init:$(TAG) отказал (вывод выше: образ или миграция) — $(SVC) не тронут, $$var=$$old возвращён в .env; make migrate SVC=$(SVC) CMD=version (docs/reference/runbook.md)" >&2; \
+				else echo "ERR: $$init:$(TAG) отказал (вывод выше); вернуться не на что — $$var=$(TAG) остался в .env" >&2; fi; \
+				exit 1; \
+			fi; \
+		fi; \
 		if $$up --force-recreate $(SVC); then \
 			[ "$(SVC)" != site ] || { echo "→ allowlist ботов (CrowdSec)"; \
 				docker exec crowdsec sh /opt/edge/bots-allowlist.sh missing || \
 				echo "WARN: allowlist ботов обновлён не полностью — make allowlist (docs/reference/runbook.md)"; }; \
 			exit 0; \
 		fi; \
-		if [ -n "$$old" ] && [ "$$old" != "$(TAG)" ]; then \
-			sed -i "s|^$$var=.*|$$var=$$old|" .env; \
+		if back; then \
 			echo "→ $$var=$$old (.env): $(SVC):$(TAG) не поднялся, возврат на прежний тег"; \
-			if $$up $(SVC); then echo "ERR: $(SVC):$(TAG) не поднялся — $$var=$$old возвращён в .env, сервис поднят на нём" >&2; \
+			if $$up --no-deps $(SVC); then echo "ERR: $(SVC):$(TAG) не поднялся — $$var=$$old возвращён в .env, сервис поднят на нём$${init:+ без $$init: схема — нового тега (docs/reference/runbook.md)}" >&2; \
 			else echo "ERR: $(SVC):$(TAG) не поднялся, $(SVC):$$old тоже — $$var=$$old в .env; make ps, make logs SVC=$(SVC)" >&2; fi; \
 		else \
 			echo "ERR: $(SVC):$(TAG) не поднялся; вернуться не на что — $$var=$(TAG) остался в .env" >&2; \
 		fi; \
 		exit 1; \
 	else bash scripts/tools/ssh.sh exec make bump SVC=$(SVC) TAG=$(TAG); fi
+
+# Миграции сервиса — его init-контейнер <svc>-migrate разовым запуском: CMD — команда образа
+# (у бэкенда — up, down и version), образ — тега <SVC>_TAG из .env, TAG= — другого релиза.
+# Откат релиза с миграцией — down образом откатываемого релиза, затем make bump на прежний
+# тег (docs/reference/runbook.md).
+migrate: ## миграции init-контейнером <svc>-migrate разовым запуском: make migrate SVC=backend CMD=version|down|up [TAG=v1.2.3]
+	@if [ -z "$(SVC)" ] || [ -z "$(CMD)" ]; then echo 'usage: make migrate SVC=<name> CMD=<up|down|version> [TAG=<tag>]'; exit 2; fi
+	@if [ -f .env ]; then \
+		var=$$(echo "$(SVC)" | tr '[:lower:]-' '[:upper:]_')_TAG; \
+		docker compose $(COMPOSE_ARGS) config --services | grep -qx "$(SVC)-migrate" || \
+			{ echo "ERR: в стеке нет init-контейнера $(SVC)-migrate — сервис без миграций или профиль не в COMPOSE_PROFILES" >&2; exit 2; }; \
+		env $(if $(TAG),"$$var=$(TAG)") docker compose $(COMPOSE_ARGS) run --rm "$(SVC)-migrate" $(CMD); \
+	else bash scripts/tools/ssh.sh exec make migrate SVC=$(SVC) CMD=$(CMD) $(if $(TAG),TAG=$(TAG)); fi
 
 backup: ## one-shot backup (на VPS; с workstation — через ssh)
 	@if [ -f .env ]; then docker exec backup /usr/local/bin/backup-now; \

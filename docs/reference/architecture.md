@@ -34,7 +34,8 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 - **NATS** (`compose/nats.yml`, профиль `backend`): шина событий бэкенда с JetStream — без неё и стримов своих
   доменов бэкенд не стартует. Слушает только `backend-net`, порт наружу не публикуется; аутентификации нет — в сети
   только сервисы стека. Пересмотр — вынос шины на другой хост или чужой сервис в `backend-net`.
-- **Миграции бэкенда** — init-контейнер `backend-migrate` того же тега, что api: api стартует после него.
+- **Миграции бэкенда** — init-контейнер `backend-migrate` того же тега, что api: api стартует после него, а
+  `make bump` гоняет его нового тега раньше замены api; разовый запуск — `make migrate SVC=backend CMD=…`.
 - **Minio** (образ Silo — форк MinIO, клиент `mcli`): S3-storage на `s3.${DOMAIN}` / console `minio.${DOMAIN}`; bucket `app-uploads` для backend, `backups` для restic; service-accounts создаёт `minio-init`.
 
 ## Сети
@@ -119,7 +120,7 @@ laptop оператора                          VPS
                                          allowlist ботов (при профиле site)
 ```
 
-Никаких runner'ов, push-trigger'ов, gitea-CI. Образы сервисов собирает и пушит в registry сервис-репо своим `/release`, затем здесь `make bump SVC=<svc> TAG=<tag>` — правит `<SVC>_TAG` в `.env` на VPS, force-recreate'ит сервис и ждёт healthy (отказ — возврат на прежний тег). Image-теги живут строго в `.env` (конвенция `<SVC>_TAG`). Сайт после выкатки принимает `make accept SVC=site`; handoff-блок релиза — `docs/reference/ecosystem.md`.
+Никаких runner'ов, push-trigger'ов, gitea-CI. Образы сервисов собирает и пушит в registry сервис-репо своим `/release`, затем здесь `make bump SVC=<svc> TAG=<tag>` — правит `<SVC>_TAG` в `.env` на VPS, гоняет init-контейнер миграций нового тега, force-recreate'ит сервис и ждёт healthy (отказ — возврат на прежний тег). Image-теги живут строго в `.env` (конвенция `<SVC>_TAG`). Сайт после выкатки принимает `make accept SVC=site`; handoff-блок релиза — `docs/reference/ecosystem.md`.
 
 ## Cockpit-сводка и серверный смок
 

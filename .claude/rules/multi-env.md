@@ -72,7 +72,7 @@ $EDITOR .env             # заменить значение
 make deploy              # compose пересоздаёт сервисы с изменённым environment
 ```
 
-Compose сравнивает интерполированный конфиг сам — точечный `make recreate SVC=` нужен только вне deploy-флоу. Image-теги под ротацию НЕ попадают: rollout нового тега — `make bump SVC=backend TAG=<tag>` (правит `BACKEND_TAG` в `.env` + force-recreate).
+Compose сравнивает интерполированный конфиг сам — точечный `make recreate SVC=` нужен только вне deploy-флоу. Image-теги под ротацию НЕ попадают: rollout нового тега — `make bump SVC=backend TAG=<tag>` (правит `BACKEND_TAG` в `.env`, гоняет миграции нового тега, затем force-recreate).
 
 ## Profile-based opt-in
 

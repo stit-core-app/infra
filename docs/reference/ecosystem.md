@@ -116,8 +116,10 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
   образ. VPS логинится в registry один раз — `docker login` с PAT из Gitea.
 - **Тег — строго в `.env`** на VPS: `<SVC>_TAG` (UPPER_SNAKE от `SVC`), не литерал в compose.
 - **Выкатка — только здесь:** `make bump SVC=<svc> TAG=<tag>` правит `<SVC>_TAG` в `.env` на VPS,
-  пересоздаёт сервис (compose сам пуллит отсутствующий образ) и ждёт healthy; тег без образа или образ, не
-  ставший healthy за 90 с, — отказ верба и возврат на прежний тег. Rollback — тот же верб со старым тегом.
+  гоняет init-контейнер миграций `<svc>-migrate` нового тега, пересоздаёт сервис (compose сам пуллит
+  отсутствующий образ) и ждёт healthy; отказ миграций, тег без образа или образ, не ставший healthy за 90 с, —
+  отказ верба и возврат на прежний тег. Rollback — тот же верб со старым тегом, релиз с миграцией — после
+  `make migrate SVC=<svc> CMD=down` образом откатываемого релиза (`docs/reference/runbook.md`).
 - **Из коробки** в стеке — `compose/backend.yml` и `compose/site.yml` (профили `backend` и `site`); frontend и
   бот добавляются `/add-service` по карте сервисов `docs/project/stack.md`.
 - **Сайт** — сервис `site` на корне `${DOMAIN}`, `www` — 301 на корень. Его контракт —
@@ -141,7 +143,8 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
 4. `AI-BOTS` (сайт) — версия реестра не та, что в первой строке `configs/crowdsec/ai-bots.sources`:
    `make bots-sources` (сосед `<org>/site` на теге релиза).
 5. Правки шагов 2–4 — одним коммитом, `make ship`.
-6. `ACTION` — `make bump SVC=<svc> TAG=vX.Y.Z`; `RISK` читается до него, откат — `make bump` с прежним тегом.
+6. `ACTION` — `make bump SVC=<svc> TAG=vX.Y.Z`; `RISK` читается до него, откат — `make bump` с прежним тегом
+   (релиз с миграцией — после `make migrate SVC=<svc> CMD=down`).
 7. `AI-BOTS` (сайт) называет другую версию реестра, чем прошлый релиз, — `make allowlist`: списки всех ботов
    обновляются по новому реестру сразу. Политику `robots.txt` нового образа allowlist получает шагом 6 —
    `make bump SVC=site` завершает выкатку сайта недостающими списками и снимает списки закрытых ботов.

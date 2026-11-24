@@ -11,7 +11,7 @@ Common failure modes на проектном VPS и что делать. Ordered
 | `-- host --` | `load1 … — хост перегружен`, `RAM available … — память на исходе` | `docker stats --no-stream` — кто ест CPU и память; всплеск запросов виден в журнале доступа (отчёт «бот × статус») |
 | | `disk … at N%` | `docker system df`, `du -sh /var/log/traefik` (копий журнала — до 14); restic-кеш — раздел «Restic backup не идёт» |
 | | `недавний OOM-kill на хосте` | `docker inspect -f '{{.State.OOMKilled}}' <контейнер>` — кого убили; потолок сайта — `mem_limit` в `compose/site.yml` |
-| `-- containers --` | `unhealthy: …`, `exited: …` | `make logs SVC=<svc>`; сайт — «Сайт не поднимается», `crowdsec` — «Edge отвечает 429 на всех адресах» |
+| `-- containers --` | `unhealthy: …`, `exited: …` | `make logs SVC=<svc>`; сайт — «Сайт не поднимается», `crowdsec` — «Edge отвечает 429 на всех адресах», `backend-migrate` — «Выкатка бэкенда: миграции и откат» |
 | | `restart-loop: …` — перезапуск сейчас или второй за 10 минут | `make logs SVC=<svc>`; `traefik` — «Traefik перезапускается, edge не отвечает» |
 | `-- edge --` | `журнала доступа нет`, `журнал доступа N МиБ`, `запись старше 26 ч` | ротация или запись журнала не идёт — «Журнал доступа Traefik» |
 | | `edge не отвечает на 443` | `make ps`; `traefik` — «Traefik перезапускается, edge не отвечает» |
@@ -65,6 +65,24 @@ docker logs backend --tail=100
 ```
 
 - **PG_DSN ошибка:** проверь `POSTGRES_*` в `.env` на VPS (PG_DSN собирается интерполяцией в `compose/backend.yml`). Пустой пароль → заполни секцию profile postgres и `make deploy`.
+
+## Выкатка бэкенда: миграции и откат
+
+`make bump SVC=backend TAG=<тег>` сначала гоняет init-контейнер `backend-migrate` нового тега разовым запуском (`migrate up`; `postgres`, если его нет, поднимается), затем пересоздаёт api с зависимостями и ждёт healthy. Версии схемы — `make migrate SVC=backend CMD=version`: строка на источник, `"source":"app"` — миграции приложения, остальные — китов golibinfra.
+
+- **Отказал init-контейнер** (`ERR: backend-migrate:<тег> отказал`) — образа migrate нет в registry («Образ сервиса не пуллится из registry») или миграция упала. Api не тронут и отвечает, в `.env` — прежний тег. Упавшая миграция оставляет свой источник на версии, к которой шла, с флагом dirty: `make migrate SVC=backend CMD=version` отвечает ошибкой с именем источника, а `make deploy` падает на init-контейнере (`ATTENTION: exited: backend-migrate`), пока флаг стоит. Ремонт — по блоку INFRA-HANDOFF релиза, в общем случае — прежняя версия без флага (снять один флаг — `migrate up` сочтёт миграцию применённой):
+  ```bash
+  docker exec postgres psql -U <POSTGRES_USER> -d <POSTGRES_DB> \
+    -c "UPDATE schema_migrations_<источник> SET version = <прежняя>, dirty = false"
+  make migrate SVC=backend CMD=up      # код 0: схема и прежний тег сошлись
+  ```
+  Файл упавшей миграции Postgres откатывает целиком; след команд, которые идут вне транзакции (`CREATE INDEX CONCURRENTLY`), убирают руками до ремонта версии.
+- **Миграции прошли, api не стал healthy** (`ERR: backend:<тег> не поднялся — … без backend-migrate: схема — нового тега`) — верб вернул прежний тег и поднял прежний api без init-контейнера, схема — нового релиза: `make deploy` падает на init-контейнере, пока тег и схема не сойдутся. Дальше — вперёд: причина в `make logs SVC=backend` (часто — ключ env из handoff релиза), правка и повтор `make bump` на новый тег — его миграции уже прошли, повтор их не меняет; или откат схемы — шаг 1 ниже с `TAG=<новый>`.
+- **Откат релиза с миграцией** — порядок `docs/reference/release.md` бэкенда: сначала схема, потом тег.
+  1. `make migrate SVC=backend CMD=down TAG=<откатываемый>` — по разу на каждую миграцию приложения в релизе (`down` откатывает одну); `CMD=version` — версия после шага.
+  2. `make bump SVC=backend TAG=<прежний>` — migrate прежнего тега на откатанной схеме ничего не меняет.
+
+  `make bump` на прежний тег без шага 1 отказывает на init-контейнере — прежний migrate не знает версию схемы новее своей, api не тронут. Миграции китов `down` не откатывает: релиз, где bump golibinfra добавил миграцию кита, откатывается по аннотации тега golibinfra или выкаткой вперёд; у миграции с эффектом окно и порядок — в её блоке INFRA-HANDOFF.
 
 ## Сайт не поднимается или на его адресах не сайт
 
@@ -179,7 +197,7 @@ BOTS=$(awk 'NR > 1 { print $2 }' configs/crowdsec/ai-bots.sources | paste -sd'|'
 
 ## Вербы отказывают с `ENV-ERR`
 
-**Симптом:** `make deploy`, `render`, `ps`, `logs`, `restart`, `recreate`, `build`, `bump`, `restore-pg` отвечают `ENV-ERR: <ключ> — .env, строка <N>: нужна форма KEY=значение…` и ничего не делают; `make doctor` и `make validate` называют ту же строку красной проверкой.
+**Симптом:** `make deploy`, `render`, `ps`, `logs`, `restart`, `recreate`, `build`, `bump`, `migrate`, `restore-pg` отвечают `ENV-ERR: <ключ> — .env, строка <N>: нужна форма KEY=значение…` и ничего не делают; `make doctor` и `make validate` называют ту же строку красной проверкой.
 
 Строка `.env` не той формы: шелл скриптов и compose прочли бы её по-разному, а в тексте своих ошибок напечатали бы кусок значения — хеш, пароль. Поэтому вербы останавливаются раньше чтения файла. Отказ дают: пробел у `=`, значение с пробелом, `$` или знаком шелла без одинарных кавычек, `export KEY=…`, подстановка `"…${VAR}…"`, комментарий или пробел после значения, перевод строки CRLF. Сам `docker compose` такие строки читает — стек, поднятый раньше, продолжает работать.
 
@@ -247,13 +265,13 @@ docker exec backup restic check
 
 ## Rollback после плохого деплоя
 
-Backend rollback (image tag):
+Откат тега сервиса:
 
 ```bash
 make bump SVC=backend TAG=v0.1.0   # с workstation (проксируется на VPS) или на VPS
 ```
 
-`BACKEND_TAG` живёт строго в `.env` на VPS (конвенция `<SVC>_TAG`). `make bump` правит его и делает force-recreate — rollback это тот же bump на старый тег. Неудавшийся bump откатывается сам: образ не найден или не стал healthy за 90 с — верб возвращает прежний тег в `.env`, поднимает сервис на нём и выходит с ошибкой; у первого тега сервиса прежнего нет — он остаётся в `.env`.
+`BACKEND_TAG` живёт строго в `.env` на VPS (конвенция `<SVC>_TAG`). `make bump` правит его и делает force-recreate — rollback это тот же bump на старый тег; релиз бэкенда с миграцией — сначала `make migrate SVC=backend CMD=down`, порядок — «Выкатка бэкенда: миграции и откат». Неудавшийся bump откатывается сам: образ не найден или не стал healthy за 90 с — верб возвращает прежний тег в `.env`, поднимает сервис на нём и выходит с ошибкой; у первого тега сервиса прежнего нет — он остаётся в `.env`.
 
 Infra rollback (compose/configs):
 

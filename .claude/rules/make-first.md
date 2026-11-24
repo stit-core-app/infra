@@ -21,7 +21,8 @@ paths:
 | LOOP | `validate` / `doctor` / `check` | compose syntax+tpl+.env / live preflight / `validate`+`doctor`+`plan-check`+`project-check` |
 | SHIP | `ship MSG="…"` / `deploy` / `render` | commit+check+push+(main)ssh-deploy / server-side / envsubst для `.tpl` |
 | OPS | `ps` / `logs SVC=` / `restart SVC=` / `recreate SVC=` / `build SVC=` | статус / логи / рестарт / пересоздать (подхват нового значения `.env` или тега) / сборка образа сервиса (на VPS) |
-| | `bump SVC= TAG=` | бамп image-тега: `<SVC>_TAG` в `.env` на VPS + force-recreate, ждёт healthy; отказ — возврат на прежний тег; `site` — и allowlist ботов (недостающие списки и те, что старше шести дней). Теги — строго через `.env` |
+| | `bump SVC= TAG=` | бамп image-тега: `<SVC>_TAG` в `.env` на VPS, миграции init-контейнером `<svc>-migrate` нового тега, force-recreate с зависимостями, ждёт healthy; отказ — возврат на прежний тег; `site` — и allowlist ботов (недостающие списки и те, что старше шести дней). Теги — строго через `.env` |
+| | `migrate SVC= CMD=` | миграции init-контейнером `<svc>-migrate` разовым запуском: `CMD` — `version`, `up` или `down`, `TAG=` — образ другого релиза; откат релиза с миграцией — `down`, затем `bump` на прежний тег |
 | | `backup` / `restore-pg SNAPSHOT=` | one-shot backup / restore postgres из restic |
 | | `allowlist` | allowlist ботов в CrowdSec: сети вендоров по `configs/crowdsec/ai-bots.sources` и `robots.txt` сайта |
 | | `accept SVC=site` | приёмка сайта после деплоя машиной (требования контракта сайта `infra-handoff.md` § Edge и § Боты, профиль среды — у контейнера); код 0 — зелёная |
@@ -53,9 +54,9 @@ paths:
 ## Local vs remote
 
 Репо живёт на **рабочей станции оператора**: authoring / `validate` / `plan` / `ship` —
-локально, живого стека тут нет. Ops-вербы (`ps`/`logs`/`restart`/`recreate`/`build`/`bump`/`backup`/`restore-pg`/
-`allowlist`/`accept`) выполняются **на проектном VPS** и **сами проксируют туда**: sentinel — наличие `.env` (живёт
-только на сервере). Нет `.env` (workstation) → верб уходит через `scripts/tools/ssh.sh exec make
+локально, живого стека тут нет. Ops-вербы (`ps`/`logs`/`restart`/`recreate`/`build`/`bump`/`migrate`/`backup`/
+`restore-pg`/`allowlist`/`accept`) выполняются **на проектном VPS** и **сами проксируют туда**: sentinel — наличие
+`.env` (живёт только на сервере). Нет `.env` (workstation) → верб уходит через `scripts/tools/ssh.sh exec make
 <verb>` на VPS; есть `.env` (на VPS) → локальный `docker`. Произвольная команда на VPS —
 `bash scripts/tools/ssh.sh exec '…'` (см. ниже).
 
