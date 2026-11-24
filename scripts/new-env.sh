@@ -70,7 +70,7 @@ ACME_CASERVER=https://acme-v02.api.letsencrypt.org/directory
 # (контракт — .env.example):
 #   postgres  — POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
 #   storage   — MINIO_* + APP_S3_* + BACKUP_S3_* + RESTIC_* + BACKUP_AWS_* (+ postgres профиль)
-#   backend   — OIDC_* + JWT_SECRET (+ секция postgres) + BACKEND_TAG ниже
+#   backend   — JWT_SECRET + AUDIT_RETENTION_DAYS (+ профиль postgres) + BACKEND_TAG ниже
 #   site      — ROBOTS_POLICY (index — прод, noindex — не-прод) + канал формы
 #               SITE_FORM_* / SITE_SMTP_URL + SITE_TAG ниже; на не-прод ещё
 #               замок STAGING_BASIC_AUTH_USERS

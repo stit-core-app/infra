@@ -26,7 +26,7 @@ envsubst'ом (`scripts/render-configs.sh`).
 | Image-теги | `BACKEND_TAG`, `SITE_TAG` (конвенция `<SVC>_TAG`) | оператор (`make bump SVC= TAG=`) |
 | Среда сайта | `ROBOTS_POLICY`, замок `STAGING_BASIC_AUTH_USERS` | `scripts/new-env.sh` (по `ENV`) / оператор |
 | Registry | `REGISTRY_HOST` (дефолт `git.stit.tech` в compose) | оператор, если registry другой |
-| Секреты профилей | `POSTGRES_*`, `OIDC_*`, `JWT_SECRET`, `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*`, `RESTIC_*`, `BACKUP_AWS_*`, `SITE_SMTP_URL` | оператор (по `.env.example`) |
+| Секреты профилей | `POSTGRES_*`, `JWT_SECRET`, `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*`, `RESTIC_*`, `BACKUP_AWS_*`, `SITE_SMTP_URL` | оператор (по `.env.example`) |
 
 ## Multi-env
 
@@ -115,7 +115,7 @@ identity + ACME из `.env`, других секретов не требует.
 |---|---|---|
 | `postgres` | postgres | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` |
 | `storage` | minio, minio-init, backup | `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*`, `RESTIC_*`, `BACKUP_AWS_*` (+ обязательно `postgres` профиль) |
-| `backend` | backend | `OIDC_*`, `JWT_SECRET` (+ секция postgres) + `BACKEND_TAG` |
+| `backend` | backend, backend-migrate, nats | `JWT_SECRET`, `AUDIT_RETENTION_DAYS` (+ профиль postgres) + `BACKEND_TAG` |
 | `site` | site | `SITE_TAG`, `ROBOTS_POLICY`, канал формы (`SITE_FORM_*`, `SITE_SMTP_URL`); на не-прод — `ROBOTS_POLICY=noindex` и замок `STAGING_BASIC_AUTH_USERS` |
 
 Значения оператор берёт из `.env.example` (комментарии объясняют, как

@@ -28,7 +28,7 @@ paths:
 | Image-теги | `.env` (**строго**; бамп — `make bump SVC= TAG=`) | `BACKEND_TAG`, `SITE_TAG` (конвенция `<SVC>_TAG`) |
 | Среда сайта | `.env` (`ROBOTS_POLICY` ставит `make new-env` по `ENV`, замок — оператор) | `ROBOTS_POLICY` (`index` — прод, `noindex` — любая другая), замок `STAGING_BASIC_AUTH_USERS` |
 | Registry образов | `.env` (дефолт `git.stit.tech` в compose; другой registry — override) | `REGISTRY_HOST=git.stit.tech` |
-| Секреты профилей | `.env` (секции в `.env.example`) | `POSTGRES_*`, `OIDC_*`, `JWT_SECRET`, `MINIO_*`, `RESTIC_*`, `SITE_SMTP_URL` |
+| Секреты профилей | `.env` (секции в `.env.example`) | `POSTGRES_*`, `JWT_SECRET`, `MINIO_*`, `RESTIC_*`, `SITE_SMTP_URL` |
 
 Полный контракт переменных с комментариями как сгенерировать — `.env.example`. Env'ы физически изолированы: разные VPS, разные `.env`, утечка значения одной среды не задевает другую.
 
@@ -47,7 +47,7 @@ make ship                # минимальный стек: traefik + crowdsec +
 
 Когда стек дозрел до `postgres`/`storage`/`backend` — оператор:
 - берёт набор переменных профиля из `.env.example` (контракт с комментариями, как сгенерировать каждое);
-- генерирует случайные пароли (`openssl rand`), внешние значения (OIDC-креды, external S3) подставляет свои;
+- генерирует случайные пароли (`openssl rand`), внешние значения (external S3, почтовый провайдер) подставляет свои;
 - дописывает блок `VAR=value` в `.env` на VPS (в git секреты не уезжают — `.env` gitignored).
 
 После:
@@ -84,7 +84,7 @@ Default-стек поднимается **без** секретов профил
 | `postgres` | `postgres` | `POSTGRES_*` |
 | `minio` | `storage` | `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*` |
 | `backup` | `storage` | `RESTIC_*`, `BACKUP_AWS_*`, `POSTGRES_*` |
-| `backend` | `backend` | `OIDC_*`, `JWT_SECRET`, `POSTGRES_*`, `BACKEND_TAG` |
+| `backend`, `backend-migrate` (init-контейнер миграций), `nats` | `backend` | `JWT_SECRET`, `AUDIT_RETENTION_DAYS`, `POSTGRES_*`, `BACKEND_TAG` |
 | `site` | `site` | `SITE_TAG`, `ROBOTS_POLICY`, канал формы (`SITE_FORM_*`, `SITE_SMTP_URL`); на не-прод — `ROBOTS_POLICY=noindex` и замок `STAGING_BASIC_AUTH_USERS` |
 
 Включить postgres + backend = `COMPOSE_PROFILES=postgres,backend` в `.env` на VPS + `make ship` (их секции в `.env` должны быть заполнены). `storage` требует одновременного `postgres` (backup делает pg_dumpall) — `deploy.sh` валидирует на single-host.

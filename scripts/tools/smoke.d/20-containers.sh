@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # smoke.d/20-containers.sh — здоровье контейнеров стека (автодискавери из docker ps).
 # Часть drop-in смока (см. smoke-run.sh): бежит НА хосте, где docker уместен; status.sh
-# docker не трогает. `ATTENTION:` в колонке 0 на unhealthy, exited и петлю рестартов (его
-# ловит smartdev → triage). Read-only, self exit 0; без docker — SKIP-строка.
+# docker не трогает. `ATTENTION:` в колонке 0 на unhealthy, exited (кроме одноразовых
+# контейнеров, завершившихся с кодом 0) и петлю рестартов (его ловит smartdev → triage).
+# Read-only, self exit 0; без docker — SKIP-строка.
 #
 # Петля рестартов — контейнер сейчас перезапускается или перезапущен не раз, и последний
 # старт моложе окна: RestartCount копится с создания контейнера, и разовый рестарт (сбой
@@ -30,9 +31,17 @@ printf "  %-12s %s running\n" "stack:" "${total:-0}"
 
 # health: unhealthy сейчас
 unhealthy=$(docker ps --filter health=unhealthy --format '{{.Names}}' 2>/dev/null | paste -sd' ' -)
-# exited compose-контейнеры (упали / не поднялись)
-exited=$(docker ps -a --filter status=exited --filter label=com.docker.compose.project \
-           --format '{{.Names}}' 2>/dev/null | paste -sd' ' -)
+# exited compose-контейнеры (упали / не поднялись). Одноразовый контейнер (restart: "no" —
+# миграции бэкенда, bootstrap бакетов) с кодом 0 отработал, а не упал.
+exited=""
+while IFS= read -r name; do
+  [ -z "$name" ] && continue
+  read -r policy rc < <(docker inspect -f '{{.HostConfig.RestartPolicy.Name}} {{.State.ExitCode}}' "$name" 2>/dev/null)
+  [ "${policy:-}" = no ] && [ "${rc:-1}" = 0 ] && continue
+  exited="$exited $name"
+done < <(docker ps -a --filter status=exited --filter label=com.docker.compose.project \
+           --format '{{.Names}}' 2>/dev/null)
+exited=${exited# }
 # рестарты: счётчик с создания контейнера и возраст последнего старта
 restarts=""; loop=""; now=$(date +%s)
 while IFS= read -r name; do

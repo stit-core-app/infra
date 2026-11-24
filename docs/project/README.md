@@ -77,7 +77,7 @@ status: draft
 |---|---|---|
 | `datastore` (postgres) | `postgres` | `compose/postgres.yml` |
 | `datastore` (minio) | `storage` | `compose/minio.yml` + `backup.yml` |
-| `backend` (`hosting: here`) | `backend` | `compose/backend.yml` |
+| `backend` (`hosting: here`) | `backend` | `compose/backend.yml` + `compose/nats.yml` (шина событий) |
 | `frontend` — индексируемый сайт (`hosting: here`, репо `<org>/site`) | `site` | `compose/site.yml` на корне `${DOMAIN}`; заглушка `compose/landing.yml` с `configs/landing/` прунится |
 | `frontend` — SPA за логином (`hosting: here`, репо `<org>/frontend`) | — | `compose/frontend.yml` на `app.${DOMAIN}` — `/add-service` |
 | `frontend`/`backend` (`hosting: external`) | — | cross-repo next-step |

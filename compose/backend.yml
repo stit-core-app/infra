@@ -1,31 +1,58 @@
+# PG_DSN — общий у api и migrate, собирается интерполяцией: PG_HOST/PG_PORT опциональны
+# (дефолт postgres:5432 — co-located single-host; при multi-host split оператор задаёт
+# адрес db-хоста в .env).
+x-backend-pg: &backend-pg
+  PG_DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST:-postgres}:${PG_PORT:-5432}/${POSTGRES_DB}?sslmode=disable
+
 services:
   backend:
     image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/backend:${BACKEND_TAG}
     container_name: backend
     restart: unless-stopped
-    # Opt-in: COMPOSE_PROFILES=backend. Без опубликованного image'а в
-    # git.stit.tech/<project>/backend `compose up --wait` упадёт на pull'е,
-    # поэтому стартуем только когда image реально доступен.
+    # Opt-in: COMPOSE_PROFILES=backend — с ним идут backend-migrate и nats. Без
+    # опубликованного image'а в git.stit.tech/<project>/backend `compose up --wait` упадёт
+    # на pull'е, поэтому стартуем только когда image реально доступен.
     profiles: [backend]
-    # Секреты приходят из .env (см. .env.example § profile backend). PG_DSN
-    # собирается интерполяцией: PG_HOST/PG_PORT опциональны (дефолт
-    # postgres:5432 — co-located single-host; при multi-host split оператор
-    # задаёт адрес db-хоста в .env).
+    # Больше бюджета остановки сервиса (30 с): меньше — SIGKILL посреди дренажа запросов и шины.
+    stop_grace_period: 35s
+    # Секреты приходят из .env (см. .env.example § profile backend). Остальные ключи —
+    # контракт бэкенда: его .env.example и handoff релиза; значения своего сервиса форк
+    # правит здесь.
     environment:
+      <<: *backend-pg
+      # Только dev пускает небезопасное — cookie без Secure, dev-заглушку писем; вне dev
+      # бэкенд с ними не стартует.
       APP_ENV: ${ENV}
-      PG_DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST:-postgres}:${PG_PORT:-5432}/${POSTGRES_DB}?sslmode=disable
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
       JWT_SECRET: ${JWT_SECRET}
+      # aud access-токенов — имя сервиса: сервисы на общем JWT_SECRET не принимают токены
+      # друг друга.
+      JWT_AUDIENCE: backend
+      # Адрес кабинета, как в заголовке Origin его страницы: изменяющий запрос с cookie сессии
+      # бэкенд принимает только с него, а без адреса не стартует.
+      HTTP_CORS_ORIGINS: https://app.${DOMAIN}
+      # Перед сервисом один прокси — Traefik: IP клиента — запись X-Forwarded-For от него.
+      # Порт сервиса наружу не публикуется: мимо прокси IP называл бы сам клиент.
+      HTTP_TRUST_PROXY_HOPS: "1"
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS}
+      # Стрим на домен-публикатор: без JetStream или стрима любого из них бэкенд не стартует.
+      NATS_URL: nats://nats:4222
+      NATS_JETSTREAM_ENABLED: "true"
+      NATS_JS_STREAM_NAMES: user,verification
+      # Коллектора телеметрии в стеке нет, а включённая без него телеметрия роняет старт.
+      OTEL_SDK_DISABLED: "true"
     depends_on:
       postgres:
         condition: service_healthy
+      nats:
+        condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
     networks:
       - proxy
       - backend-net
     healthcheck:
-      # golibinfra/httpkit регистрирует /health (liveness) и /ready (с DB-probe).
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      # Образ — distroless, без shell и wget: здоровье проверяет сам бинарь (GET /health).
+      test: ["CMD", "/app", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -39,3 +66,19 @@ services:
       traefik.http.routers.backend.tls.certresolver: letsencrypt
       traefik.http.routers.backend.middlewares: crowdsec@file,secure-headers@file,rate-limit@file
       traefik.http.services.backend.loadbalancer.server.port: "8080"
+
+  backend-migrate:
+    # Миграции — init-контейнером того же тега, что api: проходят до его старта
+    # (depends_on выше), повторный прогон на той же схеме ничего не меняет.
+    image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/backend-migrate:${BACKEND_TAG}
+    container_name: backend-migrate
+    restart: "no"
+    profiles: [backend]
+    command: ["up"]
+    environment:
+      <<: *backend-pg
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend-net

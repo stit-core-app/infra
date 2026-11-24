@@ -31,6 +31,10 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
   `/_image` — 403 на edge. Пока сайта нет, корень держит заглушка `landing` — с ней выпускается сертификат
   корня; при сайте на корне её прунит `/de-template`.
 - **Backup** (restic, in-container crond): сидит сбоку, ежедневно делает `pg_dumpall | gzip | restic backup --stdin` (один файл-снапшот, не volume tree). `RESTIC_REPOSITORY` задаётся в `.env` без local-default'а — чтобы исключить случайный указатель на проектный minio (host failure уносит и postgres-data, и репо).
+- **NATS** (`compose/nats.yml`, профиль `backend`): шина событий бэкенда с JetStream — без неё и стримов своих
+  доменов бэкенд не стартует. Слушает только `backend-net`, порт наружу не публикуется; аутентификации нет — в сети
+  только сервисы стека. Пересмотр — вынос шины на другой хост или чужой сервис в `backend-net`.
+- **Миграции бэкенда** — init-контейнер `backend-migrate` того же тега, что api: api стартует после него.
 - **Minio** (образ Silo — форк MinIO, клиент `mcli`): S3-storage на `s3.${DOMAIN}` / console `minio.${DOMAIN}`; bucket `app-uploads` для backend, `backups` для restic; service-accounts создаёт `minio-init`.
 
 ## Сети
@@ -38,7 +42,7 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 | Network | Тип | Кто в ней |
 |---|---|---|
 | `proxy` | bridge (наружу через traefik) | Traefik (edge), CrowdSec, landing, site и backend (входящий HTTPS), minio (S3 + Console), backup (исходящий к внешнему S3) |
-| `backend-net` | bridge, **internal** | postgres, backend, minio, minio-init, backup |
+| `backend-net` | bridge, **internal** | postgres, nats, backend, backend-migrate, minio, minio-init, backup |
 
 Постгрес НЕ в `proxy` — он недоступен извне. Backend стучится в постгрес по hostname `postgres` через `backend-net`.
 Сайту данные стека не нужны — он только в `proxy`. Порты наружу публикует один Traefik (80, 443).
@@ -68,6 +72,7 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 | `traefik-acme` | LE cert storage | нет (восстанавливается через ACME) |
 | `crowdsec-data` / `-config` | bouncer state, ban-lists | опционально (mostly self-rebuilds) |
 | `minio-data` | S3-объекты (uploads; в rehearsal — ещё restic-bucket `backups`) | нет (см. ниже) |
+| `nats-data` | хранилище JetStream: события, которые шина приняла, а подписчики не дочитали | нет: до публикации событие держит outbox бэкенда в Postgres |
 | `/var/log/traefik` (каталог хоста) | журнал доступа и его 14 сжатых копий | нет |
 
 Секреты в volume'ах не живут: сервисы получают их через `environment:` (интерполяция из `.env`), rendered-конфиги (`configs/traefik/traefik.yml`) пересобираются render-configs.sh на каждом deploy.
@@ -158,7 +163,7 @@ Postgres / MinIO+backup / edge+app на отдельных VPS (нескольк
   | Роль | сервисы | профиль |
   |---|---|---|
   | `all` | весь стек (single-host, дефолт) | как в `.env` |
-  | `edge` | traefik, crowdsec, landing, backend, site | `backend`, `site` |
+  | `edge` | traefik, crowdsec, landing, backend (с миграциями и nats), site | `backend`, `site` |
   | `db` | postgres | `postgres` |
   | `storage` | minio, backup | `storage` |
 
@@ -184,7 +189,6 @@ TLS/шифрование cross-host трафика; репликация / HA / 
 
 Если проекту нужно — добавляешь fragment в `compose/`:
 
-- **NATS** (event bus) — `compose/nats.yml` + добавь в backend-net.
 - **Redis** (cache) — `compose/redis.yml` + backend-net.
 - **Frontend** (SPA за логином) — `compose/frontend.yml` с traefik labels на свой сабдомен (`app.${DOMAIN}`); корень `${DOMAIN}` занимает сайт (`compose/site.yml`, профиль `site`).
 - **Worker** (отдельный binary) — `compose/worker.yml`, обычно тот же image что backend, но `command: /app/worker`.

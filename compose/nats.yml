@@ -1,0 +1,26 @@
+volumes:
+  nats-data:
+
+services:
+  nats:
+    image: nats:2.14.10-alpine
+    container_name: nats
+    restart: unless-stopped
+    # Шина событий бэкенда: без JetStream и стримов своих доменов-публикаторов он не
+    # стартует. Идёт профилем backend — своих секретов у шины нет. Слушает только
+    # backend-net: порт наружу не публикуется, аутентификации нет — в сети только
+    # сервисы стека.
+    profiles: [backend]
+    # -sd — хранилище JetStream на томе: событие, принятое шиной, переживает рестарт.
+    # -m — порт монитора для пробы здоровья.
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - nats-data:/data
+    networks:
+      - backend-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s

@@ -41,7 +41,7 @@ HOST_ROLE=$(envval HOST_ROLE)
 HOST_ROLE="${HOST_ROLE:-all}"
 declare -A ROLE_FILES=(
   [all]="docker-compose.yml compose/*.yml"
-  [edge]="docker-compose.yml compose/traefik.yml compose/crowdsec.yml compose/landing.yml compose/backend.yml compose/site.yml"
+  [edge]="docker-compose.yml compose/traefik.yml compose/crowdsec.yml compose/landing.yml compose/backend.yml compose/nats.yml compose/site.yml"
   [db]="docker-compose.yml compose/postgres.yml"
   [storage]="docker-compose.yml compose/minio.yml compose/backup.yml"
 )

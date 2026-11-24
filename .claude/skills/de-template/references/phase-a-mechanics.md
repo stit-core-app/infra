@@ -61,7 +61,7 @@ A — Phase B (печать cross-repo next-steps).
 | `postgres.yml` | в карте есть `datastore` postgres |
 | `minio.yml` | в карте есть `datastore` minio |
 | `backup.yml` | в карте есть `datastore` minio (storage профиль) |
-| `backend.yml` | в карте есть `backend` с `hosting: here` |
+| `backend.yml`, `nats.yml` | в карте есть `backend` с `hosting: here` (шина событий идёт его профилем) |
 | `site.yml` | в карте есть сайт `<org>/site` с `hosting: here` |
 | `landing.yml` + `configs/landing/` | в карте **нет** сайта на корне; при сайте прунятся и строка `configs/landing/index.html` в `.gitignore`, и `compose/landing.yml` в `ROLE_FILES[edge]` |
 
@@ -108,7 +108,7 @@ Identity (`PROJECT_NAME`/`ENV`/`DOMAIN`), `ACME_*`,
 |---|---|
 | `profile postgres` (`POSTGRES_*`) | профиль `postgres` |
 | `profile storage` (`MINIO_*`, `*_S3_*`, `RESTIC_*`, `BACKUP_AWS_*`) | профиль `storage` |
-| `profile backend` (`OIDC_*`, `JWT_SECRET`, `BACKEND_TAG`) | профиль `backend` |
+| `profile backend` (`JWT_SECRET`, `AUDIT_RETENTION_DAYS`, `BACKEND_TAG`) | профиль `backend` |
 | `profile site` (`SITE_*`, `ROBOTS_POLICY`) | профиль `site`; `STAGING_BASIC_AUTH_USERS` остаётся — его читает `middlewares.yml.tpl` (цепочка `staging`) |
 
 ### Шаги
@@ -232,7 +232,7 @@ Identity (`PROJECT_NAME`/`ENV`/`DOMAIN`), `ACME_*`,
 - [ ] `POSTGRES_*` — для postgres профиля.
 - [ ] `MINIO_*` / `*_S3_*` / `RESTIC_*` / `BACKUP_AWS_*` — для
       storage профиля.
-- [ ] `OIDC_*` / `JWT_SECRET` — для backend профиля.
+- [ ] `JWT_SECRET` / `AUDIT_RETENTION_DAYS` — для backend профиля.
 - [ ] Секция `profile site` (канал формы; на не-прод — замок) — для site
       профиля; первый релиз сайта — `docs/reference/ecosystem.md`.
 

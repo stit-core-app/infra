@@ -24,3 +24,6 @@
   Traefik и labels. Триггер: диагностика, которой нужен `rawdata`.
 - **crowdsec-sshd-journald** — сценарии sshd CrowdSec слепы на Debian 12 без rsyslog: `/var/log/auth.log` нет, журнал —
   journald. Триггер: VPS на Debian 12+ или защита SSH CrowdSec'ом.
+- **split-edge-backend** — роль `edge` (multi-host split) с профилем `backend` не разбирается: `depends_on` бэкенда и
+  его миграций — на `postgres`, сервис вне набора файлов роли (`ROLE_FILES[edge]`, `scripts/deploy.sh`), а
+  `make validate` наборы ролей не собирает. Триггер: первый split-разворот с бэкендом.

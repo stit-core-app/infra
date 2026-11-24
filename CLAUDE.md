@@ -81,7 +81,8 @@ surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 |---|---|---|
 | Edge | Traefik v3 + CrowdSec: журнал доступа, allowlist ботов, расписание edge | `compose/traefik.yml`, `compose/crowdsec.yml`, `configs/crowdsec/` |
 | DB | Postgres 17 | `compose/postgres.yml` |
-| App | Backend (`${REGISTRY_HOST}/${PROJECT_NAME}/backend`) | `compose/backend.yml` |
+| App | Backend (`${REGISTRY_HOST}/${PROJECT_NAME}/backend`) и init-контейнер его миграций | `compose/backend.yml` |
+| Bus | NATS с JetStream — шина событий бэкенда, идёт его профилем | `compose/nats.yml` |
 | Site | Индексируемый сайт (`${REGISTRY_HOST}/${PROJECT_NAME}/site`) на корне `${DOMAIN}`, `www` → корень | `compose/site.yml` |
 | Storage | Silo — форк MinIO (S3 + Console) на `s3.${DOMAIN}` / `minio.${DOMAIN}` | `compose/minio.yml` |
 | Backup | restic + pg_dumpall + crond в alpine, пишет в `$RESTIC_REPOSITORY` | `compose/backup.yml`, `containers/backup/` |
@@ -183,9 +184,9 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 
 1. `.env` — `make new-env` (PROJECT_NAME, ENV, DOMAIN, ACME_EMAIL).
 2. `docker-compose.yml` — проверить network names (conflict-free на shared VPS).
-3. `compose/backend.yml` — healthcheck path под backend API; project-specific `${VAR}` в
-   `environment:` + декларация в `.env.example` (образ уже собран из `REGISTRY_HOST` /
-   `PROJECT_NAME` / `BACKEND_TAG`).
+3. `compose/backend.yml` — `environment:` под свой бэкенд по его `.env.example` и handoff релиза (стримы
+   `NATS_JS_STREAM_NAMES`, project-specific `${VAR}` + декларация в `.env.example`); образ уже собран из
+   `REGISTRY_HOST` / `PROJECT_NAME` / `BACKEND_TAG`.
 4. `configs/traefik/dynamic/` — клиент-специфичные routers/middlewares (опц.).
 
 Инфру под продукт из `<org>/strategy` ведёт `/init-project` (стек + карта сервисов →
