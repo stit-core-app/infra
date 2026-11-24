@@ -1,5 +1,5 @@
 ---
-status: planning
+status: in-progress
 parent: frontend:audit-program
 blocked-by: —
 ---
@@ -25,8 +25,9 @@ blocked-by: —
   `security.md` (SEC-02, SEC-03, SEC-04, SEC-07; «Соседям» — строка infra), `strategy.md` («Соседям» — строка infra),
   `harness.md` (HAR-07 — первый релиз кабинета; «Соседям» — строка infra), строки infra в «Соседям» `code.md`, `ui.md`,
   `stack.md`. Покрытие «пункт → шаг или „Не входит“» — `P/coverage.md` (S1).
-- **Контракт бэкенда** — HEAD `6e677e7` (`template/v1.4.0`, golibinfra v1.8.1): `.env.example`, `Dockerfile`,
-  `Dockerfile.migrate`, `docs/reference/release.md`, накопитель `.claude/plans/handoff.md`, `openapi.json`. Образы api и
+- **Контракт бэкенда** — `template/v1.4.0` (`6e677e7`, golibinfra v1.8.1; стенд собран с ревизии `4a37eab` — HEAD
+  на 24.11, контрактные файлы те же): `.env.example`, `Dockerfile`, `Dockerfile.migrate`,
+  `docs/reference/release.md`, накопитель `.claude/plans/handoff.md`, `openapi.json`. Образы api и
   migrate — distroless без shell, UID 65532, здоровье — `/app healthcheck`. Старт требует `APP_ENV`, `PG_DSN`,
   `JWT_SECRET`, `HTTP_CORS_ORIGINS` (адрес кабинета: им сверяется `Origin` изменяющего запроса с cookie сессии),
   `AUDIT_RETENTION_DAYS`, NATS с JetStream и стримами `user`, `verification`, без коллектора — `OTEL_SDK_DISABLED`;
@@ -34,21 +35,25 @@ blocked-by: —
   прокси — `HTTP_TRUST_PROXY_HOPS=1`; `OIDC_*` не читает. Migrate — до api; откат релиза с миграцией — `migrate down`
   его же образом, затем прежний тег.
 - **Контракт образа кабинета** пишет трек `harden-runtime` — `docs/reference/deployment.md` SPA (шаги S1 и S6 его
-  плана `M/wt-harden-runtime/.claude/plans/harden-runtime.md`). По плану: nginx stable без root (uid 101), порт 8080,
-  `GET /healthz`, запись только в `/tmp`, запуск с `read_only`, `tmpfs /tmp`, `cap_drop: ALL`, `no-new-privileges`;
+  плана `M/wt-harden-runtime/.claude/plans/harden-runtime.md`); дирижёр принял его 24.11: nginx stable без root,
+  порт 8080, `GET /healthz`, запись только в `/tmp`, запуск с `read_only`, `tmpfs /tmp`, `cap_drop: ALL`,
+  `no-new-privileges`;
   ключи env — `SENTRY_DSN` и `SENTRY_ENVIRONMENT` (у хаба — `${ENV}`), значение вне формата — код 1; `RELEASE` —
   версия образа, хаб её не задаёт; `API_BASE_URL` ключом образа не является — адрес API всегда `/api` своего адреса;
   CSP — на каждом ответе, остальные заголовки безопасности — edge; ассеты сжимает образ; `/api/` и dot-пути в образе
-  — 404. До приёмки его этапа A эти же свойства несёт прототип аудита `M/security/proto/` (SEC-02…04, SEC-07).
+  — 404. До принятого образа эти же свойства несёт прототип аудита `M/security/proto/` (SEC-02…04, SEC-07).
 - **Исходная картина** (`f2199c3`): `compose/frontend.yml` нет; `compose/backend.yml` — healthcheck через `wget`,
   которого нет в образе, без обязательных env, без NATS и migrate; `make bump` пересоздаёт сервис без зависимостей;
   `make check` без `.env` compose не разбирает (`compose syntax SKIP`).
 - **Стенд** — «VPS в контейнере» по образцу `S/stit-ssr-audit/p7/stand.sh`: `P/stand.sh` — dind без проброса
-  портов, registry внутри, клон ветки трека, `.env` от `make new-env` (`ENV=dev`, `DOMAIN=p9.test`). Прогон — одним
-  вызовом `M/exclusive.sh P/stand.sh run <сценарий>`: поднять, проверить, погасить; «на стенде `X`» — команда `X`
-  внутри прогона, `scurl` — `curl -sk` с `--resolve` на edge стенда. Образы и контейнер стенда — с префиксом
-  `spa-audit-add-frontend-service`: бэкенд (api, migrate, seed-admin) — локальной сборкой из `git archive` HEAD
-  бэкенда; кабинет — образ по контракту.
+  портов, клон ветки трека (и поверх — рабочее дерево), `.env` от `make new-env` (`ENV=dev`, `DOMAIN=p9.test`).
+  Прогон — одним вызовом `M/exclusive.sh P/stand.sh run <сценарий>` (сценарии — `P/scenarios/`): поднять, проверить,
+  погасить; «на стенде `X`» — команда `X` внутри прогона, `scurl` — `curl -sk` с `--resolve` на edge стенда. Образы
+  и контейнер стенда — с префиксом `spa-audit-add-frontend-service`: бэкенд (api, migrate, seed-admin) — локальной
+  сборкой из `git archive` ревизии `P/backend.rev`; кабинет — образ по контракту. Registry у стенда нет: образы
+  сервис-репо загружены в его dockerd под `127.0.0.1:5000/p9/<svc>:<тег>`, тег без образа получает отказ pull.
+  Условия дирижёра: образы стека — те, что закреплены в compose шаблона; перед запуском — 3 ГБ свободной памяти;
+  после прогона на машине нет ни контейнера, ни тома, ни сети стенда.
 - **Гейт шага:** `make check` → `✓ check clean` (через `M/heavy.sh`; с S2 гейт зовёт `docker compose config` — и
   через `M/exclusive.sh`) и проверка шага. **Гейт этапа:** проверки его шагов и регресс прошлых на свежем стенде —
   `P/stage-<этап>.sh`; исполнитель и, независимо, валидатор.
@@ -141,11 +146,16 @@ blocked-by: —
 
 ## Шаги
 ### Этап A1 — сервисы стека
-- [ ] **S1** — Стенд и покрытие: `P/stand.sh` поднимает «VPS в контейнере» с registry и образами бэкенда с его HEAD;
+- [x] **S1** — Стенд и покрытие: `P/stand.sh` поднимает «VPS в контейнере» с образами бэкенда с его HEAD;
   `P/coverage.md` — пункты аудита → шаги, таблица env и блоков накопителя бэкенда, ожидания к образу кабинета,
   набор поломок, grep-список прозы; исходная картина на `f2199c3` записана
-  - Проверка: `M/exclusive.sh P/stand.sh run baseline` → always-on healthy, бэкенд на стеке `f2199c3` не healthy
-    (факты — `P/baseline.log`); после прогона в `docker ps -a` нет `spa-audit-add-frontend-service` · Зависит от: —
+  - Проверка: `M/exclusive.sh P/stand.sh run baseline f2199c3` → always-on healthy, бэкенд на стеке `f2199c3` не
+    healthy (факты — `P/baseline.log`); после прогона в `docker ps -a` нет `spa-audit-add-frontend-service`
+    · Зависит от: —
+  - Сделано: `P/stand.sh` (`build` — бинари бэкенда из `git archive` `4a37eab` без сети; `images`; `run`),
+    `P/scenarios/`, `P/coverage.md`. Исходная картина — ✓ 11, ✗ 0: always-on healthy; с профилями
+    `postgres,backend` `make deploy` — отказ (`container backend is unhealthy`), бэкенд в петле рестартов на первом
+    же недостающем env (телеметрия без `OTEL_SDK_DISABLED`), `wget` из healthcheck в образе нет; стенд снят
 - [ ] **S2** — Гейт разбирает compose без `.env`: `compose syntax` — на образцовом env из `.env.example` при всех
   профилях; образ без закреплённой версии — отказ; пункт бэклога `validate-latest` закрыт
   - Проверка: в worktree `make check` → `compose syntax PASS`; поломки (зависимость от неизвестного сервиса, `${VAR}`
@@ -245,13 +255,10 @@ blocked-by: —
   `SENTRY_ENVIRONMENT=${ENV}`; адреса API и версии выпуска среди ключей нет.
 - Свойства запуска кабинета (только чтение, без привилегий) статикой `make validate` не проверяются: это свойства
   запущенного контейнера — их держит `make accept SVC=frontend`.
-
-## Открытые вопросы
-- [ ] **Q1** — Контракт образа кабинета взят из плана `harden-runtime` до его приёмки (ключи env без адреса API,
-  сжатие — в образе, из заголовков безопасности образ ставит только CSP): что в нём изменит приёмка — блокирует: S11
-  (S5 идёт по ожиданиям `P/coverage.md`) — к кому: дирижёр, трек `harden-runtime`
-- [ ] **Q2** — Чем идёт сценарий «вход и „Пользователи“» этапа B: e2e SPA (P5) против адреса стенда или отдельный
-  сценарий приёмки — блокирует: S12 — к кому: дирижёр, трек `reference-cabinet`
+- Слово дирижёра (24.11). Контракт образа кабинета принят: перед S5 сверяется таблица `deployment.md` ветки
+  `audit/harden-runtime`; пока образ не принят, S5 идёт на прототипе, расхождения — в «Handoff» для S11. Этап B идёт
+  сценариями SPA из P5 против адреса стенда, второго набора сценариев нет. Роль `edge` с бэкендом чинится в S3, если
+  правка лежит в файлах шага и её ловит гейт после S2, иначе — строка бэклога с триггером.
 
 ## Handoff
 - SPA (`harden-runtime`, P7): ожидания хаба к образу кабинета — `P/coverage.md § Образ кабинета`; в `deployment.md`
@@ -262,8 +269,5 @@ blocked-by: —
   кита идёт выкаткой вперёд.
 
 ## Где мы сейчас
-План написан и ждёт приёмки дирижёра. Ветка `audit/add-frontend-service` — от `f2199c3`, worktree
-`M/wt-add-frontend-service`; `make check` на исходном дереве — `✓ check clean`, при этом compose без `.env` гейт не
-разбирает (S2). При сборе контекста найдено: `make bump` пересоздаёт сервис с `--no-deps` — init-контейнер миграций
-сам по себе выкатку не спасает (S4); роль `edge` с бэкендом не разбирается (бэклог); бэкенд не выпускает образ
-`seed-admin` («Handoff»). Следующий шаг — S1.
+План принят дирижёром 24.11, идёт этап A1. S1 закрыт: стенд `P/stand.sh` работает, исходная картина `f2199c3`
+записана (`P/baseline.log`), покрытие — `P/coverage.md`. Следующий шаг — S2: гейт разбирает compose без `.env`.
