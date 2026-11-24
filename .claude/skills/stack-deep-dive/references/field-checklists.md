@@ -30,7 +30,8 @@ Edge / Networks / Backup / Observability / Environments / Generates. По
   (дефолт) — поле опускается (всё на одном VPS). См. `references/multi-host.md`.
 
 Карта — **драйвер `COMPOSE_PROFILES`** (`/de-template` выводит профили из
-неё: datastore→postgres/storage, backend→backend, сайт `<org>/site`→site).
+неё: datastore→postgres/storage, backend→backend, кабинет `<org>/frontend`→frontend, сайт
+`<org>/site`→site).
 Сверяется с продуктовыми surfaces из `<org>/strategy` (cross-repo):
 public-surface обычно = `frontend`/`backend`-строка — `web` рода `landing` или
 `site` даёт строку `site` (`<org>/site`, here), рода `app` — `<org>/frontend`;
@@ -55,8 +56,9 @@ datastore/infra surface не имеют.
 
 - ✅ «`backend` (backend/here/`<org>/backend`/API), `db` (datastore/here/
   postgres/Postgres 17), `storage` (datastore/here/minio/S3), `site`
-  (frontend/here/`<org>/site`/сайт на корне), `web` (frontend/external/CDN/SPA)
-  — из карты выводятся профили backend, postgres, site, storage».
+  (frontend/here/`<org>/site`/сайт на корне), `frontend` (frontend/here/`<org>/frontend`/
+  кабинет на `app.<домен>`) — из карты выводятся профили backend, frontend, postgres, site,
+  storage».
 - ❌ «traefik строкой в карте» — это фундамент, не часть продукта.
 - ❌ «`hosting: here` без service-doc» — нарушен инвариант зеркала.
 

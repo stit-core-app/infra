@@ -1,7 +1,7 @@
 # project-infra-template-compose — гайд для агентов
 
 Шаблон проектной инфры stit: docker-compose стек одного VPS на клиентский
-проект. Edge (Traefik v3 + CrowdSec) + Postgres + Minio + backend + сайт + backup.
+проект. Edge (Traefik v3 + CrowdSec) + Postgres + Minio + backend + кабинет + сайт + backup.
 Копируется в `<client-org>/infra`, адаптируется под домен/стек.
 
 Этот файл — **always-on ядро + роутер**: здесь только то, что должно быть в контексте всегда
@@ -45,8 +45,9 @@ validate / plan / ship. Живого стека локально нет: при�
 `../<name>`), карта проекта — корневой `CLAUDE.md` (`docs/reference/project-root.md`). Карта репо, флоу и
 контракты — канон `docs/reference/ecosystem.md`.
 **Образы сервисов** — из registry `REGISTRY_HOST` (дефолт `git.stit.tech`); теги — строго в `.env`
-(`<SVC>_TAG`), выкатка — `make bump SVC=<svc> TAG=<tag>`. Из коробки в стеке — `compose/backend.yml` и
-`compose/site.yml` (сайт на корне `${DOMAIN}`); frontend и бот добавляются `/add-service`. Handoff-блок
+(`<SVC>_TAG`), выкатка — `make bump SVC=<svc> TAG=<tag>`. Из коробки в стеке — `compose/backend.yml`,
+`compose/frontend.yml` (кабинет на `app.${DOMAIN}`, его `/api` — бэкенду) и `compose/site.yml` (сайт на корне
+`${DOMAIN}`); бот добавляется `/add-service`. Handoff-блок
 релиза сервис-репо (у сайта — и строки `AI-BOTS`, `PROXY`) хаб применяет по шагам
 `docs/reference/ecosystem.md § Handoff-блок релиза`.
 **Читает:** `<org>/strategy` (форк `business-strategy-template`) — продуктовый контекст (vision,
@@ -83,12 +84,13 @@ surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 | DB | Postgres 17 | `compose/postgres.yml` |
 | App | Backend (`${REGISTRY_HOST}/${PROJECT_NAME}/backend`) и init-контейнер его миграций | `compose/backend.yml` |
 | Bus | NATS с JetStream — шина событий бэкенда, идёт его профилем | `compose/nats.yml` |
+| Cabinet | Кабинет (`${REGISTRY_HOST}/${PROJECT_NAME}/frontend`) на `app.${DOMAIN}`, `/api` того же адреса — бэкенду | `compose/frontend.yml` |
 | Site | Индексируемый сайт (`${REGISTRY_HOST}/${PROJECT_NAME}/site`) на корне `${DOMAIN}`, `www` → корень | `compose/site.yml` |
 | Storage | Silo — форк MinIO (S3 + Console) на `s3.${DOMAIN}` / `minio.${DOMAIN}` | `compose/minio.yml` |
 | Backup | restic + pg_dumpall + crond в alpine, пишет в `$RESTIC_REPOSITORY` | `compose/backup.yml`, `containers/backup/` |
 
 Always-on (traefik / crowdsec / landing — заглушка корня до первого деплоя сайта) поднимается на
-identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend` / `site` — opt-in через
+identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend` / `frontend` / `site` — opt-in через
 `COMPOSE_PROFILES`, активируются после заполнения их секций секретов в `.env` (единственный источник
 секретов, живёт только на VPS).
 Сети: `proxy` (наружу), `backend-net` (internal). См. `.claude/rules/multi-env.md` +

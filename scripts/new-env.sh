@@ -4,7 +4,7 @@
 # Multi-env: на каждом VPS свой ENV (dev/prod/...) и свой .env.
 # Стартовый .env — identity (PROJECT_NAME, ENV, DOMAIN) + ACME + активные ключи
 # .env.example с умолчаниями (ROBOTS_POLICY — по ENV, HOST_ROLE). Секреты
-# профилей (postgres/storage/backend/site) оператор дописывает руками по мере
+# профилей (postgres/storage/backend/frontend/site) оператор дописывает руками по мере
 # активации — контракт и комментарии как сгенерировать в .env.example.
 #
 # Non-interactive:
@@ -71,6 +71,8 @@ ACME_CASERVER=https://acme-v02.api.letsencrypt.org/directory
 #   postgres  — POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
 #   storage   — MINIO_* + APP_S3_* + BACKUP_S3_* + RESTIC_* + BACKUP_AWS_* (+ postgres профиль)
 #   backend   — JWT_SECRET + AUDIT_RETENTION_DAYS (+ профиль postgres) + BACKEND_TAG ниже
+#   frontend  — кабинет на app.<DOMAIN> (+ профиль backend: его API — /api того же
+#               адреса) + FRONTEND_TAG ниже; FRONTEND_SENTRY_DSN — по желанию
 #   site      — ROBOTS_POLICY (index — прод, noindex — не-прод) + канал формы
 #               SITE_FORM_* / SITE_SMTP_URL + SITE_TAG ниже; на не-прод ещё
 #               замок STAGING_BASIC_AUTH_USERS
@@ -79,6 +81,10 @@ ACME_CASERVER=https://acme-v02.api.letsencrypt.org/directory
 # Image-тег backend; раскомментировать вместе с профилем backend.
 # Бамп — \`make bump SVC=backend TAG=<tag>\`.
 # BACKEND_TAG=
+
+# Image-тег frontend (кабинет): первый тег и каждый следующий ставит
+# \`make bump SVC=frontend TAG=<tag>\` при профиле frontend в COMPOSE_PROFILES.
+# FRONTEND_TAG=
 
 # Image-тег site: первый тег и каждый следующий ставит
 # \`make bump SVC=site TAG=<tag>\` при профиле site в COMPOSE_PROFILES.

@@ -25,8 +25,10 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
   - `datastore` minio → `storage`,
   - `frontend` — сайт `<org>/site` (поверхность strategy рода `landing` или `site`) → профиль `site`:
     Node-сервис на корне `${DOMAIN}`, заглушка `landing` при нём прунится,
-  - `frontend` — SPA `<org>/frontend` с `hosting: here` → свой профиль, его заводит `/add-service`
-    (`compose/frontend.yml`),
+  - `frontend` — кабинет `<org>/frontend` (поверхность strategy рода `app`) с `hosting: here` →
+    профиль `frontend`: `compose/frontend.yml` на `app.${DOMAIN}`, `/api` его адреса — бэкенду,
+  - следующая кабинетная поверхность — свой сервис, его заводит `/add-service` по образцу
+    `compose/frontend.yml`,
   - `infra` → обычно always-on, не профильное.
 - Источник: для `backend` — внешний source-репо `<org>/backend`, но
   контейнер `here`; для движков — публичный образ (postgres — official,

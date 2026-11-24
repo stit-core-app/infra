@@ -66,8 +66,9 @@ envsubst'ом (`scripts/render-configs.sh`).
   номер строки, без значения.
 - `DOMAIN` — запись хоста: строчные латинские буквы, цифры и дефис, IDN — в punycode, без
   схемы, порта, пути и точки на конце. Сайт получает его как `SITE_URL` и с другой записью
-  не стартует: при профиле `site` её отвергает тот же preflight, без профиля —
-  предупреждает.
+  не стартует, а адрес кабинета `https://app.<DOMAIN>` бэкенд буквально сверяет с `Origin`
+  браузера: при профилях `site` и `frontend` другую запись отвергает тот же preflight, без
+  них — предупреждает.
 - Секреты профилей закомментированы в `.env.example` и раскомментируются в
   `.env` вместе с профилем.
 
@@ -116,6 +117,7 @@ identity + ACME из `.env`, других секретов не требует.
 | `postgres` | postgres | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` |
 | `storage` | minio, minio-init, backup | `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*`, `RESTIC_*`, `BACKUP_AWS_*` (+ обязательно `postgres` профиль) |
 | `backend` | backend, backend-migrate, nats | `JWT_SECRET`, `AUDIT_RETENTION_DAYS` (+ профиль postgres) + `BACKEND_TAG` |
+| `frontend` | frontend (кабинет) | `FRONTEND_TAG` (+ профиль backend — API кабинета); `FRONTEND_SENTRY_DSN` — по желанию |
 | `site` | site | `SITE_TAG`, `ROBOTS_POLICY`, канал формы (`SITE_FORM_*`, `SITE_SMTP_URL`); на не-прод — `ROBOTS_POLICY=noindex` и замок `STAGING_BASIC_AUTH_USERS` |
 
 Значения оператор берёт из `.env.example` (комментарии объясняют, как

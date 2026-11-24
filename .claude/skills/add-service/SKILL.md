@@ -1,6 +1,6 @@
 ---
 name: add-service
-description: Добавить новый сервис в проектную инфру — compose-фрагмент с pinned image / healthcheck / networks, опционально секреты через .env и traefik labels. Вызывай, когда в стек нужен новый контейнер — сервис из сиблинг-репо (frontend, бот, следующая поверхность сайта — Node-сервис на корневом домене), движок (cache, search, очередь) или воркер, в том числе по INFRA-HANDOFF из сервис-репо.
+description: Добавить новый сервис в проектную инфру — compose-фрагмент с pinned image / healthcheck / networks, опционально секреты через .env и traefik labels. Вызывай, когда в стек нужен новый контейнер — сервис из сиблинг-репо (бот, следующая кабинетная поверхность, следующая поверхность сайта — Node-сервис на корневом домене), движок (cache, search, очередь) или воркер, в том числе по INFRA-HANDOFF из сервис-репо.
 ---
 
 # Skill: add-service
@@ -10,8 +10,9 @@ description: Добавить новый сервис в проектную ин
 ## Когда применять
 
 - "Добавь worker / cache / search-index"
-- Сервис из сиблинг-репо выходит в стек (frontend, бот, следующая поверхность сайта) — в том числе по
-  INFRA-HANDOFF-блоку его `/release`; сайт первой поверхности (`compose/site.yml`) в стеке из коробки
+- Сервис из сиблинг-репо выходит в стек (бот, следующая кабинетная поверхность, следующая поверхность сайта)
+  — в том числе по INFRA-HANDOFF-блоку его `/release`; кабинет (`compose/frontend.yml`) и сайт первой
+  поверхности (`compose/site.yml`) в стеке из коробки
 - "/add-service"
 
 ## Когда не применять
@@ -25,7 +26,8 @@ description: Добавить новый сервис в проектную ин
 
 - **Имя** (kebab-case): `worker`, `redis`, `search`.
 - **Image + закреплённая версия**: `redis:7.4-alpine`. Никаких `:latest`.
-  Образ сервис-репо (frontend, бот, поверхность сайта) — как `compose/backend.yml` или `compose/site.yml`:
+  Образ сервис-репо (бот, кабинетная поверхность, поверхность сайта) — как `compose/backend.yml`,
+  `compose/frontend.yml` или `compose/site.yml`:
   `image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<svc>:${<SVC>_TAG}`, тег — `# <SVC>_TAG=`
   в `.env.example`, выкатка — `make bump SVC=<svc> TAG=<tag>` (контракт — `docs/reference/ecosystem.md`).
 - **Сабдомен** (если public): `<sub>.${DOMAIN}`. Проверить: `grep -r 'Host(\`<sub>' compose/`.

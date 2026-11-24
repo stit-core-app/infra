@@ -16,7 +16,7 @@ A — Phase B (печать cross-repo next-steps).
 | minio | `datastore` | `here` | `storage` |
 | backend | `backend` | `here` | `backend` |
 | site (репо `<org>/site`) | `frontend` | `here` | `site` |
-| frontend (репо `<org>/frontend`) | `frontend` | `here` | — (`/add-service`, `compose/frontend.yml`) |
+| frontend (репо `<org>/frontend`) | `frontend` | `here` | `frontend` |
 | frontend | `frontend` | `external` | — (cross-repo next-step) |
 | backend-external | `backend` | `external` | — (cross-repo next-step) |
 | `infra` | `infra` | `here` | обычно always-on (см. service-doc) |
@@ -26,7 +26,7 @@ A — Phase B (печать cross-repo next-steps).
 1. Прочитать `stack.md § Service map`.
 2. Для каждой строки с `hosting: here` → определить профиль по таблице.
 3. Собрать множество профилей в детерминированном порядке (алфавит:
-   `backend,postgres,site,storage`).
+   `backend,frontend,postgres,site,storage`).
 4. Найти в `.env.example` строку `COMPOSE_PROFILES=...`:
    - если есть и значение совпадает — пропустить (идемпотентность);
    - если есть с другим значением — Edit на новое значение;
@@ -62,6 +62,7 @@ A — Phase B (печать cross-repo next-steps).
 | `minio.yml` | в карте есть `datastore` minio |
 | `backup.yml` | в карте есть `datastore` minio (storage профиль) |
 | `backend.yml`, `nats.yml` | в карте есть `backend` с `hosting: here` (шина событий идёт его профилем) |
+| `frontend.yml` | в карте есть кабинет `<org>/frontend` с `hosting: here`; при прунинге — и `compose/frontend.yml` в `ROLE_FILES[edge]` |
 | `site.yml` | в карте есть сайт `<org>/site` с `hosting: here` |
 | `landing.yml` + `configs/landing/` | в карте **нет** сайта на корне; при сайте прунятся и строка `configs/landing/index.html` в `.gitignore`, и `compose/landing.yml` в `ROLE_FILES[edge]` |
 
@@ -109,6 +110,7 @@ Identity (`PROJECT_NAME`/`ENV`/`DOMAIN`), `ACME_*`,
 | `profile postgres` (`POSTGRES_*`) | профиль `postgres` |
 | `profile storage` (`MINIO_*`, `*_S3_*`, `RESTIC_*`, `BACKUP_AWS_*`) | профиль `storage` |
 | `profile backend` (`JWT_SECRET`, `AUDIT_RETENTION_DAYS`, `BACKEND_TAG`) | профиль `backend` |
+| `profile frontend` (`FRONTEND_TAG`, `FRONTEND_SENTRY_DSN`) | профиль `frontend` |
 | `profile site` (`SITE_*`, `ROBOTS_POLICY`) | профиль `site`; `STAGING_BASIC_AUTH_USERS` остаётся — его читает `middlewares.yml.tpl` (цепочка `staging`) |
 
 ### Шаги

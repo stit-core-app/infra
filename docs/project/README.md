@@ -32,7 +32,7 @@ docs/project/
 
 `stack § Service map` — авторитетный перечень всех частей продукта на стороне инфры. Сервис с
 `hosting: here` крутится контейнером в ЭТОМ репо и получает свой `services/<name>.md`. Внешние
-части (frontend-SPA на CDN, backend-код в отдельном репо) перечислены в карте как контекст —
+части (сервис на чужом хостинге — SaaS, соседний проект) перечислены в карте как контекст —
 **без** service-doc; `de-template` печатает по ним cross-repo next-steps.
 
 ## Frontmatter
@@ -79,7 +79,7 @@ status: draft
 | `datastore` (minio) | `storage` | `compose/minio.yml` + `backup.yml` |
 | `backend` (`hosting: here`) | `backend` | `compose/backend.yml` + `compose/nats.yml` (шина событий) |
 | `frontend` — индексируемый сайт (`hosting: here`, репо `<org>/site`) | `site` | `compose/site.yml` на корне `${DOMAIN}`; заглушка `compose/landing.yml` с `configs/landing/` прунится |
-| `frontend` — SPA за логином (`hosting: here`, репо `<org>/frontend`) | — | `compose/frontend.yml` на `app.${DOMAIN}` — `/add-service` |
+| `frontend` — кабинет, SPA за логином (`hosting: here`, репо `<org>/frontend`) | `frontend` | `compose/frontend.yml` на `app.${DOMAIN}`, `/api` его адреса — бэкенду |
 | `frontend`/`backend` (`hosting: external`) | — | cross-repo next-step |
 
 Сайт от SPA строка карты отличает репо: `<org>/site` — поверхность strategy рода `landing` или `site`,

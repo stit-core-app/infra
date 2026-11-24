@@ -21,13 +21,14 @@ VPS_IP=$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null \
 
 # Хосты, которые ждут LE-cert. Корневой `$DOMAIN` — всегда (landing always-on).
 # Сабдомены — только под активные профили: s3/minio под `storage`, api под
-# `backend`, www под `site` (роутер site-www, редирект на корень). Иначе
-# минимальный стек (без этих профилей) даёт ложный DNS-WARN на ещё не
-# маршрутизируемые хосты — их роутеры/cert'ы поднимутся только с профилем.
+# `backend`, app под `frontend` (кабинет), www под `site` (роутер site-www, редирект
+# на корень). Иначе минимальный стек (без этих профилей) даёт ложный DNS-WARN на ещё
+# не маршрутизируемые хосты — их роутеры/cert'ы поднимутся только с профилем.
 hosts=("$DOMAIN")
 profiles=",${COMPOSE_PROFILES:-},"
 case "$profiles" in *,storage,*) hosts+=("s3.$DOMAIN" "minio.$DOMAIN") ;; esac
 case "$profiles" in *,backend,*) hosts+=("api.$DOMAIN") ;; esac
+case "$profiles" in *,frontend,*) hosts+=("app.$DOMAIN") ;; esac
 case "$profiles" in *,site,*) hosts+=("www.$DOMAIN") ;; esac
 
 # dig может отсутствовать на голой Debian — берём то что есть.

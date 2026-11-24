@@ -94,7 +94,7 @@ stack'а, но важны для будущих сессий.
 секцию **не заводим**. Появляется, когда оператор выбрал split в `§ Networks`.
 
 - Одна строка на хост: `<имя-хоста> (HOST_ROLE=<роль>): <сервисы>`.
-- Роли: `edge` (traefik/crowdsec/landing/backend/site) / `db`
+- Роли: `edge` (traefik/crowdsec/landing/backend/frontend/site) / `db`
   (postgres) / `storage` (minio/backup).
 - Эндпоинты не дублируем: PG — `PG_HOST`/`PG_PORT`, restic —
   `RESTIC_REPOSITORY` в `.env` каждого хоста.

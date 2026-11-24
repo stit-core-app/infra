@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Pre-deploy gate: compose syntax (без .env — на образцовом env, при всех профилях) +
 # закреплённые образы + yamllint + .tpl render + .env.example coverage + frontmatter
-# (skills/rules) + умолчания безопасности edge + синтаксис шелл-скриптов стека и форма
-# расписаний.
+# (skills/rules) + умолчания безопасности edge + один адрес кабинета + синтаксис
+# шелл-скриптов стека и форма расписаний.
 # Concise-by-default (строка на проверку + каноничный хвост):
 #   OK              — все проверки прошли/skip
 #   FAIL: <чеки>    — список упавших, exit 1
@@ -313,7 +313,40 @@ else
   rec "edge defaults" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"
 fi
 
-# 8. Скрипты стека и расписания. Синтаксическую ошибку в задании расписания деплой не
+# 8. Адрес кабинета — один. Правила роутеров frontend и frontend-api (compose/frontend.yml)
+#    называют один хост, а HTTP_CORS_ORIGINS бэкенда (compose/backend.yml) несёт его https-origin:
+#    с ним бэкенд сверяет Origin изменяющего запроса с cookie сессии. Разошлись роутеры —
+#    страница кабинета на одном адресе, его /api — на другом; адреса нет в списке бэкенда —
+#    обновление сессии и выход кабинета получают 403. Читает текст, как edge defaults:
+#    ${DOMAIN} не раскрывается — сравниваются записи.
+if [ ! -f compose/frontend.yml ]; then
+  rec "cabinet origin" SKIP "нет compose/frontend.yml" "кабинета в стеке нет"
+else
+  host_of() { # <роутер> → хост из Host(`…`) его правила
+    sed -nE "s/^[[:space:]]*(-[[:space:]]*)?[\"']?traefik\\.http\\.routers\\.$1\\.rule[\"']?[[:space:]]*[:=].*Host\\(\`([^\`]+)\`\\).*/\\2/p" \
+      compose/frontend.yml | head -n 1
+  }
+  app=$(host_of frontend); api=$(host_of frontend-api)
+  org_bad=()
+  [ -n "$app" ] || org_bad+=("compose/frontend.yml: правило роутера frontend не называет Host")
+  [ -n "$api" ] || org_bad+=("compose/frontend.yml: правило роутера frontend-api не называет Host")
+  [ -z "$app" ] || [ -z "$api" ] || [ "$app" = "$api" ] ||
+    org_bad+=("compose/frontend.yml: у роутеров frontend и frontend-api разные адреса — $app и $api")
+  if [ -n "$app" ] && [ -f compose/backend.yml ]; then
+    cors=$(sed -nE 's/^[[:space:]]*HTTP_CORS_ORIGINS:[[:space:]]*//p' compose/backend.yml | head -n 1 |
+             sed -E 's/[[:space:]]+#.*$//' | tr -d "\"'")
+    tr ',' '\n' <<<"$cors" | tr -d ' ' | grep -qxF "https://$app" ||
+      org_bad+=("compose/backend.yml: в HTTP_CORS_ORIGINS (${cors:-ключа нет}) нет адреса кабинета https://$app")
+  fi
+  if [ ${#org_bad[@]} -eq 0 ]; then
+    rec "cabinet origin" PASS "$app" "OK — роутеры frontend и frontend-api: $app; HTTP_CORS_ORIGINS бэкенда: https://$app"
+  else
+    detail=$(printf '%s\n' "${org_bad[@]}")
+    rec "cabinet origin" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"
+  fi
+fi
+
+# 9. Скрипты стека и расписания. Синтаксическую ошибку в задании расписания деплой не
 #    видит: задание падает в свой час. Строку расписания не той формы crond пропускает
 #    молча. Интерпретатор — по первой строке файла; расписание — пять полей времени и
 #    команда, файл задания edge (/opt/edge/<имя> — каталог configs/crowdsec) существует.

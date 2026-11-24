@@ -25,9 +25,9 @@ kind: init-project-journey
 секция Generates); `services/db.md` (не заведён).
 
 ## Открытые вопросы
-- кабинет (`web` рода `app`, форк `<org>/frontend`) — hosting=external (CDN)
-  или here (`/add-service`, `app.${DOMAIN}`)? (**blocker** — определяет, нужен
-  ли service-doc)
+- кабинет (`web` рода `app`, форк `<org>/frontend`) — нужен ли продукту на старте?
+  Here — профиль `frontend` (`compose/frontend.yml`, `app.${DOMAIN}`) и service-doc
+  (**blocker** — определяет строку карты и профиль)
 
 ## Доменные решения
 - В карте отказались от minio (объектное хранилище не нужно), бэкап

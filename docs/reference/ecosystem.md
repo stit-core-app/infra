@@ -120,8 +120,11 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
   отсутствующий образ) и ждёт healthy; отказ миграций, тег без образа или образ, не ставший healthy за 90 с, —
   отказ верба и возврат на прежний тег. Rollback — тот же верб со старым тегом, релиз с миграцией — после
   `make migrate SVC=<svc> CMD=down` образом откатываемого релиза (`docs/reference/runbook.md`).
-- **Из коробки** в стеке — `compose/backend.yml` и `compose/site.yml` (профили `backend` и `site`); frontend и
-  бот добавляются `/add-service` по карте сервисов `docs/project/stack.md`.
+- **Из коробки** в стеке — `compose/backend.yml`, `compose/frontend.yml` и `compose/site.yml` (профили `backend`,
+  `frontend` и `site`); бот добавляется `/add-service` по карте сервисов `docs/project/stack.md`.
+- **Кабинет** — сервис `frontend` на `app.${DOMAIN}`; его API — `/api` того же адреса, edge ведёт его на бэкенд
+  (один origin: без CORS, cookie сессии — host-only), а бэкенд сверяет `Origin` с `HTTP_CORS_ORIGINS` — тем же
+  адресом. API для остальных потребителей — `api.${DOMAIN}`.
 - **Сайт** — сервис `site` на корне `${DOMAIN}`, `www` — 301 на корень. Его контракт —
   `docs/reference/infra-handoff.md` в `<org>/site`; хаб выполняет его стеком: `compose/site.yml`, middleware
   edge, журнал доступа, CrowdSec с allowlist ботов, смок `-- site --` и приёмка `make accept SVC=site`.

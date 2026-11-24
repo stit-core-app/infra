@@ -1,0 +1,62 @@
+services:
+  frontend:
+    image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/frontend:${FRONTEND_TAG}
+    container_name: frontend
+    restart: unless-stopped
+    # Кабинет — React SPA <org>/frontend за логином на app.${DOMAIN}; контракт образа —
+    # docs/reference/deployment.md в <org>/frontend. Opt-in: COMPOSE_PROFILES=frontend, первый тег
+    # ставит `make bump SVC=frontend TAG=<tag>`; API кабинета — бэкенд (профиль backend).
+    profiles: [frontend]
+    # Статика без root: образ пишет только в /tmp (runtime-конфиг и временные файлы nginx).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Ключи env — по контракту образа: значение вне формата останавливает контейнер с кодом 1 до
+    # первого ответа, и make bump возвращает прежний тег. Адреса API среди ключей нет — кабинет
+    # ходит на /api своего адреса.
+    environment:
+      SENTRY_DSN: ${FRONTEND_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${ENV}
+    # Порт наружу не публикуется: чужой Host до кабинета не пускает только роутинг edge.
+    networks:
+      - proxy
+    healthcheck:
+      # Проба — HEALTHCHECK образа (GET /healthz по контракту), здесь — только частота: трафик в
+      # контейнер в состоянии starting Traefik не пускает, и на старте проба частая. Ключу
+      # start_interval нужен Docker Engine ≥ 25: версию называет make doctor.
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+
+      # Адрес кабинета — литерал app.${DOMAIN} в трёх местах: правила двух роутеров ниже и
+      # HTTP_CORS_ORIGINS бэкенда (compose/backend.yml); их согласие держит make validate. Только GET и
+      # HEAD: изменяющие запросы кабинета идут в API. Без compress — ассеты сжимает образ; CSP ставит
+      # образ, остальные заголовки — secure-headers.
+      traefik.http.routers.frontend.rule: Host(`app.${DOMAIN}`) && (Method(`GET`) || Method(`HEAD`))
+      traefik.http.routers.frontend.entrypoints: websecure
+      traefik.http.routers.frontend.tls: "true"
+      traefik.http.routers.frontend.tls.certresolver: letsencrypt
+      traefik.http.routers.frontend.middlewares: crowdsec@file,rate-limit@file,secure-headers@file,retry@file
+      traefik.http.routers.frontend.service: frontend
+
+      # API кабинета — /api его же адреса: один origin, без CORS, у CSP connect-src 'self'. Сервис —
+      # backend: всё про адрес кабинета живёт в этом файле, бэкенд знает о кабинете одно —
+      # HTTP_CORS_ORIGINS. Путь и его подпути, а не префикс имени. Приоритет по умолчанию — длина
+      # правила, у роутера frontend она растёт с доменом: 1000 выше её при любом домене.
+      traefik.http.routers.frontend-api.rule: Host(`app.${DOMAIN}`) && (Path(`/api`) || PathPrefix(`/api/`))
+      traefik.http.routers.frontend-api.priority: "1000"
+      traefik.http.routers.frontend-api.entrypoints: websecure
+      traefik.http.routers.frontend-api.tls: "true"
+      traefik.http.routers.frontend-api.tls.certresolver: letsencrypt
+      traefik.http.routers.frontend-api.middlewares: crowdsec@file,secure-headers@file,rate-limit@file
+      traefik.http.routers.frontend-api.service: backend
+
+      traefik.http.services.frontend.loadbalancer.server.port: "8080"

@@ -79,7 +79,7 @@ blocked-by: —
   («Соседям» ui) — решение программы: кабинет на своём адресе.
 
 ## Критерии приёмки
-- [ ] **AC1** — Кабинет — сервис стека из коробки: при профиле `frontend` выкатка образа из registry даёт здоровый
+- [x] **AC1** — Кабинет — сервис стека из коробки: при профиле `frontend` выкатка образа из registry даёт здоровый
   сервис на `app.<домен>` — `/` и глубокая ссылка — 200 HTML, ассет, которого нет, — 404, `POST /` — не 200, запрос с
   чужим `Host` до сервиса не доходит, порт контейнера не опубликован; контейнер работает с корнем только для чтения,
   без capabilities и новых привилегий, не от root; образ, который не стал healthy (env вне формата), и тег без образа —
@@ -87,7 +87,11 @@ blocked-by: —
   `make ps` → `frontend` healthy; `scurl`-строки по списку; `docker inspect frontend` → `ReadonlyRootfs=true`,
   `CapDrop=[ALL]`, `no-new-privileges`; `docker exec frontend id -u` → не 0; `docker port frontend` → пусто;
   `FRONTEND_SENTRY_DSN` вне формата и тег без образа → код ≠ 0, в `.env` прежний тег
-- [ ] **AC2** — Один origin: API кабинета — `/api` его адреса. `https://app.<домен>/api/…` и `/api` без хвоста
+  - Подтверждено: на прототипе образа `M/exclusive.sh P/stand.sh run s5` → ✓ 58, ✗ 0: bump — код 0, healthy; `/`
+    и глубокая ссылка — 200 HTML, ассета нет — 404, `POST /` и чужой `Host` — 404 edge; корень только для чтения,
+    `CapDrop=[ALL]`, `no-new-privileges`, uid 101, порт не опубликован; образ не healthy, тег без образа,
+    `FRONTEND_SENTRY_DSN` вне формата — код ≠ 0, тег прежний. Настоящий образ — S11
+- [x] **AC2** — Один origin: API кабинета — `/api` его адреса. `https://app.<домен>/api/…` и `/api` без хвоста
   отвечает бэкенд, а не кабинет; `https://api.<домен>/…` отвечает тот же бэкенд; изменяющий запрос с cookie сессии и
   `Origin` кабинета бэкенд принимает, с чужим `Origin` — `403 ORIGIN_NOT_ALLOWED`; cookie сессии — host-only, с
   `Secure`, `HttpOnly` и `SameSite=Strict`; CORS с credentials не включён; `make validate` отказывает, когда адрес
@@ -96,13 +100,20 @@ blocked-by: —
   401 `application/problem+json`; вход админа стенда `POST /api/auth/login` → 200, `Set-Cookie` без `Domain`;
   `POST /api/auth/refresh` с cookie: `Origin: https://app.p9.test` → 204, `Origin: https://evil.test` → 403; в ответах
   нет `Access-Control-Allow-Credentials`; правка адреса в одном из трёх мест → `make check` красный
-- [ ] **AC3** — Заголовки безопасности — один список: у ответов кабинета через edge по одному разу стоят
+  - Подтверждено: s5 — `/api/users/me` и `/api` адреса кабинета, `api.p9.test` — `application/problem+json`
+    бэкенда; вход 200, cookie host-only, `Secure`, `HttpOnly`, `SameSite=Strict`; refresh с `Origin` кабинета — 204,
+    с чужим — 403 `ORIGIN_NOT_ALLOWED`; CORS-заголовков нет; `P/mutations/s5.txt` — адрес в каждом из трёх мест →
+    `FAIL: cabinet origin`
+- [x] **AC3** — Заголовки безопасности — один список: у ответов кабинета через edge по одному разу стоят
   `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` (edge) и
   `Content-Security-Policy` образа с `frame-ancestors 'none'` и `connect-src 'self'`; `X-Frame-Options` и
   `X-XSS-Protection` не ставит никто; у ответов `/api` на адресе кабинета — те же четыре заголовка edge, а
   `Cache-Control: no-store` бэкенда не переписан; ассеты, которые сжал образ, доходят сжатыми и с его заголовками
   кеша. Проверка: на стенде `scurl -o /dev/null -D - -H 'Accept-Encoding: gzip' https://app.p9.test/`, ассет из
   `index.html` и `…/api/users/me` → счёт заголовков по списку, `content-encoding` и `cache-control` ассета
+  - Подтверждено: s5 на прототипе — у `/` и `/api` четыре заголовка edge по одному разу, CSP образа у `/` с
+    `frame-ancestors 'none'` и `connect-src 'self'`, `X-Frame-Options` и `X-XSS-Protection` нет, ассет — `gzip` и
+    годовой кеш, `no-store` бэкенда цел. Прототип ставит и три заголовка edge — edge их заменяет; настоящий образ — S11
 - [x] **AC4** — Бэкенд-шаблон на его HEAD поднимается стеком хаба без правок compose: при профилях `postgres,backend`
   миграции проходят init-контейнером до api, NATS с JetStream — в стеке, api healthy по своей проверке, `/ready` — 200;
   IP клиента в аудите бэкенда — адрес клиента edge, а не Traefik; остановка укладывается в `stop_grace_period`;
@@ -192,7 +203,7 @@ blocked-by: —
     runbook — «Выкатка бэкенда: миграции и откат» (ремонт dirty, api не поднялся после миграций, откат релиза);
     словарь вербов, правила, канон — по факту. Стенд `P/scenarios/s4.sh` (образы `-mig`, `-badmig`, `-badapi`) →
     ✓ 50, ✗ 0; `make bump SVC=landing` — прежним путём
-- [ ] **S5** — Кабинет в стеке (BCK-06, SEC-02, SEC-03, SEC-04, SEC-07; «Соседям» backend п. 2, security, code,
+- [x] **S5** — Кабинет в стеке (BCK-06, SEC-02, SEC-03, SEC-04, SEC-07; «Соседям» backend п. 2, security, code,
   stack): `compose/frontend.yml` — сервис `frontend` на `app.${DOMAIN}` (профиль `frontend`, env по контракту образа,
   проверка здоровья, запуск только для чтения и без привилегий), роутеры `frontend` и `frontend-api` (`/api` адреса
   кабинета → сервис `backend`) с цепочками edge; секция `profile frontend` в `.env.example`, роль `edge`, `app` в
@@ -200,6 +211,11 @@ blocked-by: —
   один адрес кабинета; строки документов, которые шаг делает неправдой
   - Проверка: на стенде `make bump SVC=frontend TAG=<тег>` → по AC1; `scurl`-строки AC2 и AC3; правка адреса кабинета
     в одном из трёх мест → `make check` красный · Закрывает: AC1, AC2, AC3 · Зависит от: S3
+  - Сделано: `compose/frontend.yml` (env по контракту, проба — HEALTHCHECK образа, только чтение, без привилегий;
+    роутеры `frontend` и `frontend-api` → `backend`), секция `profile frontend`, роль `edge`, `app` в DNS-preflight,
+    `DOMAIN` — отказ при профиле `frontend`, `make new-env`; `make validate` — проверка `cabinet origin`; канон,
+    правила, `docs/project/`, скиллы — по факту. Стенд `P/scenarios/s5.sh` на прототипе образа → ✓ 58, ✗ 0;
+    поломки `P/mutations/s5.txt` — 8 из 8
 - [ ] **S6** — Смок и приёмка кабинета машиной: `smoke.d/90-frontend.sh`, `make accept SVC=frontend`; гейт этапа A1
   - Проверка: на стенде `make status` → `-- frontend --` без `ATTENTION`; `make accept SVC=frontend` → код 0; набор
     поломок → пойманы все; `P/stage-a1.sh` на свежем стенде → ✗ 0 · Закрывает: AC6 · Зависит от: S4, S5
@@ -248,7 +264,7 @@ blocked-by: —
   кабинета не начинается со сборки compose руками; `/add-service` остаётся следующей кабинетной поверхности.
 - Роутер `/api` адреса кабинета живёт в `compose/frontend.yml` и ссылается на сервис `backend`: всё про адрес
   кабинета — в одном файле, `/de-template` прунит его целиком, а бэкенд знает о кабинете одно — `HTTP_CORS_ORIGINS`.
-  Ссылку на сервис другого контейнера подтверждает стенд S5; не подтвердит — роутер переезжает в labels бэкенда.
+  Ссылку на сервис другого контейнера подтвердил стенд S5.
 - Адрес кабинета — литерал `app.${DOMAIN}` в роутерах и в `HTTP_CORS_ORIGINS`, без ключа `.env`: один канонический
   адрес; согласие трёх мест держит `make validate`, по смыслу — проба `Origin` в смоке и приёмке.
 - NATS — свой файл в профиле `backend`: без шины эталон бэкенда не стартует, секретов у неё нет — отдельный профиль
@@ -286,6 +302,12 @@ blocked-by: —
   `SENTRY_ENVIRONMENT=${ENV}`; адреса API и версии выпуска среди ключей нет.
 - Свойства запуска кабинета (только чтение, без привилегий) статикой `make validate` не проверяются: это свойства
   запущенного контейнера — их держит `make accept SVC=frontend`.
+- Проба здоровья кабинета — HEALTHCHECK образа, compose задаёт только частоту: контракт обещает пробу на `/healthz`,
+  а не инструмент для неё в образе. `cabinet origin` сверяет записи хоста, а не литерал `app.`: форк вправе назвать
+  кабинет иначе — одинаково в трёх местах. `DOMAIN` не той записи при профиле `frontend` — отказ preflight: бэкенд
+  сверяет `Origin` с `https://app.<DOMAIN>` буквально, и изменяющие запросы кабинета с cookie получили бы 403.
+- Сразу после `make bump` edge до ~2 с отвечает 500, пока Traefik не перечитал контейнеры (`providersThrottleDuration`,
+  static-конфиг — «Сначала спросить»): свойство стека, а не кабинета — смок и приёмка S6 ждут ответа адреса.
 - Слово дирижёра (24.11). Контракт образа кабинета принят: перед S5 сверяется таблица `deployment.md` ветки
   `audit/harden-runtime`; пока образ не принят, S5 идёт на прототипе, расхождения — в «Handoff» для S11. Этап B идёт
   сценариями SPA из P5 против адреса стенда, второго набора сценариев нет. Роль `edge` с бэкендом чинится в S3, если
@@ -294,7 +316,8 @@ blocked-by: —
 ## Handoff
 - SPA (`harden-runtime`, P7): ожидания хаба к образу кабинета — `P/coverage.md § Образ кабинета`; в `deployment.md`
   и в порядке первого выпуска handoff — адрес `app.<домен>` и маршрут `/api` → `backend`; из заголовков безопасности
-  образ ставит только CSP; имя сервиса хаба (`infra-svc`) у форка кабинета.
+  образ ставит только CSP; имя сервиса хаба (`infra-svc`) у форка кабинета. Хаб берёт тест пробы здоровья из
+  HEALTHCHECK образа и задаёт только частоту: образ без HEALTHCHECK выкатился бы без проверки здоровья (сверка — S11).
 - Бэкенд (P10): образ с `cmd/seed-admin` не выпускается — первого администратора среды завести нечем; `WHO` — словарь
   адресатов, по которому хаб разбирает блок; хаб гоняет migrate тега при каждом `make bump` — откат релиза с миграцией
   кита идёт выкаткой вперёд; вне dev эталон не стартует, и отказ заглушки писем заслоняет проверку настроек — ветку
@@ -305,6 +328,7 @@ blocked-by: —
 ## Где мы сейчас
 План принят дирижёром 24.11, идёт этап A1. Закрыты S1 (стенд `P/stand.sh`, исходная картина `P/baseline.log`,
 покрытие `P/coverage.md`), S2 (гейт собирает модель стека без `.env` и держит закреплённые образы), S3 (бэкенд-шаблон
-поднимается стеком хаба: миграции init-контейнером, NATS, env по контракту) и S4 (`make bump` ведёт миграции, верб
-`make migrate`, runbook отката). Следующий шаг — S5: кабинет в стеке — `compose/frontend.yml`, роутер `/api` адреса
-кабинета, один адрес кабинета в `make validate`.
+поднимается стеком хаба: миграции init-контейнером, NATS, env по контракту), S4 (`make bump` ведёт миграции, верб
+`make migrate`, runbook отката) и S5 (кабинет в стеке на прототипе образа: `compose/frontend.yml`, `/api` адреса
+кабинета → бэкенд, `cabinet origin` в `make validate`). Следующий шаг — S6: смок `-- frontend --`,
+`make accept SVC=frontend`, набор поломок и гейт этапа `P/stage-a1.sh`.

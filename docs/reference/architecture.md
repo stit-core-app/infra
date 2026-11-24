@@ -30,6 +30,9 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
   который не проксирует (`noop@internal`); форма `POST /api/contact` — свой роутер с лимитами частоты и тела;
   `/_image` — 403 на edge. Пока сайта нет, корень держит заглушка `landing` — с ней выпускается сертификат
   корня; при сайте на корне её прунит `/de-template`.
+- **Frontend** (`compose/frontend.yml`, профиль `frontend`): кабинет на `app.${DOMAIN}` — статика nginx без root, с
+  корнем только для чтения. Его API — `/api` того же адреса: роутер `frontend-api` ведёт его на сервис `backend`
+  (один origin, без CORS); `HTTP_CORS_ORIGINS` бэкенда — тот же адрес, согласие держит `make validate`.
 - **Backup** (restic, in-container crond): сидит сбоку, ежедневно делает `pg_dumpall | gzip | restic backup --stdin` (один файл-снапшот, не volume tree). `RESTIC_REPOSITORY` задаётся в `.env` без local-default'а — чтобы исключить случайный указатель на проектный minio (host failure уносит и postgres-data, и репо).
 - **NATS** (`compose/nats.yml`, профиль `backend`): шина событий бэкенда с JetStream — без неё и стримов своих
   доменов бэкенд не стартует. Слушает только `backend-net`, порт наружу не публикуется; аутентификации нет — в сети
@@ -42,11 +45,11 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 
 | Network | Тип | Кто в ней |
 |---|---|---|
-| `proxy` | bridge (наружу через traefik) | Traefik (edge), CrowdSec, landing, site и backend (входящий HTTPS), minio (S3 + Console), backup (исходящий к внешнему S3) |
+| `proxy` | bridge (наружу через traefik) | Traefik (edge), CrowdSec, landing, site, frontend и backend (входящий HTTPS), minio (S3 + Console), backup (исходящий к внешнему S3) |
 | `backend-net` | bridge, **internal** | postgres, nats, backend, backend-migrate, minio, minio-init, backup |
 
 Постгрес НЕ в `proxy` — он недоступен извне. Backend стучится в постгрес по hostname `postgres` через `backend-net`.
-Сайту данные стека не нужны — он только в `proxy`. Порты наружу публикует один Traefik (80, 443).
+Сайту и кабинету данные стека не нужны — они только в `proxy`. Порты наружу публикует один Traefik (80, 443).
 
 ## Edge: журнал доступа и CrowdSec
 
@@ -164,7 +167,7 @@ Postgres / MinIO+backup / edge+app на отдельных VPS (нескольк
   | Роль | сервисы | профиль |
   |---|---|---|
   | `all` | весь стек (single-host, дефолт) | как в `.env` |
-  | `edge` | traefik, crowdsec, landing, backend (с миграциями и nats), site | `backend`, `site` |
+  | `edge` | traefik, crowdsec, landing, backend (с миграциями и nats), frontend, site | `backend`, `frontend`, `site` |
   | `db` | postgres | `postgres` |
   | `storage` | minio, backup | `storage` |
 
@@ -191,7 +194,6 @@ TLS/шифрование cross-host трафика; репликация / HA / 
 Если проекту нужно — добавляешь fragment в `compose/`:
 
 - **Redis** (cache) — `compose/redis.yml` + backend-net.
-- **Frontend** (SPA за логином) — `compose/frontend.yml` с traefik labels на свой сабдомен (`app.${DOMAIN}`); корень `${DOMAIN}` занимает сайт (`compose/site.yml`, профиль `site`).
 - **Worker** (отдельный binary) — `compose/worker.yml`, обычно тот же image что backend, но `command: /app/worker`.
 
 Принцип: один файл = один сервис. Makefile собирает `-f` аргументы автоматически.

@@ -1,6 +1,6 @@
 ---
 name: traefik-routing
-description: Инварианты маршрутизации Traefik — сабдомены `<name>.${DOMAIN}` (не path-based), корень и `www` — сайт, `crowdsec@file` middleware на всех публичных роутах (API ещё +secure-headers+rate-limit, сайт — свои цепочки), internal-сервисы без traefik-labels, dashboard не expose'им, журнал доступа — файл для CrowdSec. Грузится при правке configs/traefik/ или compose/*.yml с traefik-labels.
+description: Инварианты маршрутизации Traefik — сабдомены `<name>.${DOMAIN}` (не path-based; исключение — `/api` адреса кабинета), корень и `www` — сайт, `crowdsec@file` middleware на всех публичных роутах (API ещё +secure-headers+rate-limit, сайт — свои цепочки), internal-сервисы без traefik-labels, dashboard не expose'им, журнал доступа — файл для CrowdSec. Грузится при правке configs/traefik/ или compose/*.yml с traefik-labels.
 paths:
   - "compose/*.yml"
   - "docker-compose.yml"
@@ -12,12 +12,14 @@ paths:
 ## Сабдомены
 
 Все сервисы под `<name>.${DOMAIN}` (`DOMAIN` — клиентский домен из `.env`). Не path-based — это ломает редиректы и cookies.
+Исключение одно — API кабинета: `/api` его адреса ведёт на бэкенд (один origin, раздел «Кабинет»).
 
 Стандартные имена в шаблоне:
 - корень `${DOMAIN}` и `www` — сайт (раздел ниже); до первого деплоя сайта корень держит заглушка `landing`
+- `app` — кабинет (раздел «Кабинет»)
 - `api` — backend
 - `s3` / `minio` — MinIO S3 API / Console
-- (опц) `admin`, `app`, `worker-status` и т.д. под клиентские нужды
+- (опц) `admin`, `worker-status` и т.д. под клиентские нужды
 
 Перед добавлением — `grep -r 'Host(\`<sub>' compose/`.
 
@@ -41,6 +43,22 @@ paths:
   деплоя (с ней выпускается сертификат корня) и когда контейнера `site` нет. При сайте на корне её прунит
   `/de-template`.
 
+## Кабинет
+
+Кабинет (`compose/frontend.yml`, профиль `frontend`) живёт на `app.${DOMAIN}` и ходит в API своего адреса: `/api`
+кабинета edge ведёт на бэкенд — один origin, без CORS, у CSP образа `connect-src 'self'`. API для остальных
+потребителей — `api.${DOMAIN}`.
+
+| роутер | правило | цепочка |
+|---|---|---|
+| `frontend` | `Host(app.${DOMAIN})`, только `GET` и `HEAD` | `crowdsec@file,rate-limit@file,secure-headers@file,retry@file` — без `compress`: ассеты сжимает образ |
+| `frontend-api` | `/api` и подпути адреса кабинета, priority 1000, сервис `backend` | цепочка API: `crowdsec@file,secure-headers@file,rate-limit@file` |
+
+- Адрес кабинета — литерал `app.${DOMAIN}` в правилах обоих роутеров и в `HTTP_CORS_ORIGINS` бэкенда (им бэкенд
+  сверяет `Origin` изменяющего запроса с cookie сессии); их согласие держит `make validate` (проверка
+  `cabinet origin`). Оба роутера живут в `compose/frontend.yml`: всё про адрес кабинета — в одном файле.
+- CSP ставит образ кабинета, остальные заголовки безопасности — `secure-headers@file`.
+
 ## Middleware chains
 
 Определены в `configs/traefik/dynamic/middlewares.yml.tpl`:
@@ -48,9 +66,9 @@ paths:
 | Chain | Назначение | Кто |
 |---|---|---|
 | `crowdsec@file` | WAF / IP-ban; отказ — 429, как у лимита частоты | **Все** публичные роуты |
-| `secure-headers@file` | HSTS, nosniff, `Referrer-Policy`, `Permissions-Policy` (камера, микрофон и геолокация закрыты), без XSS-фильтра; состав общий для всех публичных роутов: сервису с камерой, микрофоном или геолокацией — свой headers-middleware (`/add-service`), а не послабление общего | Публичные HTTP-роуты сервисов (backend, landing, site) — label'ом роутера |
-| `rate-limit@file` | Rate limit | Любой публичный POST/API, роуты сайта и заглушки |
-| `compress@file` | Сжатие `br` / `gzip` | Роуты, отдающие HTML |
+| `secure-headers@file` | HSTS, nosniff, `Referrer-Policy`, `Permissions-Policy` (камера, микрофон и геолокация закрыты), без XSS-фильтра; состав общий для всех публичных роутов: сервису с камерой, микрофоном или геолокацией — свой headers-middleware (`/add-service`), а не послабление общего | Публичные HTTP-роуты сервисов (backend, landing, site, frontend) — label'ом роутера |
+| `rate-limit@file` | Rate limit | Любой публичный POST/API, роуты сайта, кабинета и заглушки |
+| `compress@file` | Сжатие `br` / `gzip` | Роуты, отдающие HTML, кроме кабинета: его ответы сжимает образ |
 | `form-rate-limit@file`, `form-body-limit@file` | Лимит частоты и тела публичной формы | Роут публичного POST формы |
 | `retry@file` | Повтор запроса при гонке пересоздания сервиса | Только идемпотентные роуты (GET / HEAD) |
 | `www-to-apex@file` | Любой адрес роутера → `https://${DOMAIN}/<путь>` одним 301; хост regexp не называет — его выбрал роутер | Роут `www`, сервис — `noop@internal` |
@@ -59,7 +77,7 @@ paths:
 
 **Правило:**
 - Любой публичный сервис → минимум `crowdsec@file`.
-- Публичный API (backend) → `crowdsec@file,secure-headers@file,rate-limit@file`; сайт — цепочки раздела «Корневой домен и www».
+- Публичный API (backend) → `crowdsec@file,secure-headers@file,rate-limit@file`; сайт — цепочки раздела «Корневой домен и www», кабинет — раздела «Кабинет».
 - Роутер, который только редиректит, → `service: noop@internal`. Правило `Host()` принимает и `Host` с портом, заглавными или точкой в конце; запрос, на котором regexp редиректа не сработал, middleware передаёт дальше — в сервис роутера, мимо цепочек основного роутера.
 - Внутренние сервисы — без traefik labels вообще.
 

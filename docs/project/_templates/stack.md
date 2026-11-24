@@ -16,7 +16,8 @@ cross-repo.
 <Авторитетный перечень всех частей продукта на стороне инфры. Сервис с hosting: here крутится
 контейнером в этом репо и получает `docs/project/services/<name>.md`; external — только строка
 контекста (по ней `de-template` печатает cross-repo next-step). Из этой карты выводятся
-`COMPOSE_PROFILES` (datastore→postgres/storage, backend→backend, сайт `<org>/site` → site).>
+`COMPOSE_PROFILES` (datastore→postgres/storage, backend→backend, кабинет `<org>/frontend` → frontend,
+сайт `<org>/site` → site).>
 
 | name | subtype | hosting | repo / source | назначение |
 |---|---|---|---|---|
@@ -24,11 +25,11 @@ cross-repo.
 | db | datastore | here | — (postgres в этом репо) | Postgres 17 |
 | storage | datastore | here | — (minio в этом репо) | S3 + Console |
 | site | frontend | here | `<org>/site` (форк seo-frontend-template) | индексируемый сайт на корне |
-| web | frontend | external | `<org>/frontend` (CDN) | SPA |
+| frontend | frontend | here | `<org>/frontend` (форк spa-frontend-template) | кабинет на `app.<домен>`, его `/api` — бэкенду |
 
 ## Domains
 <Корневой `DOMAIN` и сабдомены: какие сервисы публичны и под какими именами
-(корень и `www.${DOMAIN}` → сайт, `api.${DOMAIN}`, `s3.${DOMAIN}`, `minio.${DOMAIN}`). LE-сертификаты
+(корень и `www.${DOMAIN}` → сайт, `app.${DOMAIN}` → кабинет, `api.${DOMAIN}`, `s3.${DOMAIN}`, `minio.${DOMAIN}`). LE-сертификаты
 (`ACME_EMAIL`/`ACME_CASERVER` — в `.env` на VPS).>
 
 ## Edge

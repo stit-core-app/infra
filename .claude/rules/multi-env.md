@@ -85,6 +85,7 @@ Default-стек поднимается **без** секретов профил
 | `minio` | `storage` | `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*` |
 | `backup` | `storage` | `RESTIC_*`, `BACKUP_AWS_*`, `POSTGRES_*` |
 | `backend`, `backend-migrate` (init-контейнер миграций), `nats` | `backend` | `JWT_SECRET`, `AUDIT_RETENTION_DAYS`, `POSTGRES_*`, `BACKEND_TAG` |
+| `frontend` (кабинет; его API — профиль `backend`) | `frontend` | `FRONTEND_TAG`; `FRONTEND_SENTRY_DSN` — по желанию |
 | `site` | `site` | `SITE_TAG`, `ROBOTS_POLICY`, канал формы (`SITE_FORM_*`, `SITE_SMTP_URL`); на не-прод — `ROBOTS_POLICY=noindex` и замок `STAGING_BASIC_AUTH_USERS` |
 
 Включить postgres + backend = `COMPOSE_PROFILES=postgres,backend` в `.env` на VPS + `make ship` (их секции в `.env` должны быть заполнены). `storage` требует одновременного `postgres` (backup делает pg_dumpall) — `deploy.sh` валидирует на single-host.
