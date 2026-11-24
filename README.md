@@ -48,7 +48,7 @@ Claude Code работает в каждом репо его скиллами, �
 | **DB** | Postgres 17 | profile `postgres` |
 | **Storage** | Silo — форк MinIO (S3 + Console) | profile `storage` |
 | **Backup** | restic + pg_dumpall + crond (alpine), daily → restic-репо | profile `storage` |
-| **App** | backend, образ из registry (`REGISTRY_HOST`, дефолт `git.stit.tech`) | profile `backend` |
+| **App** | backend, образ из registry (`REGISTRY_HOST`, дефолт `git.stit.tech`); миграции — init-контейнером, шина — NATS с JetStream | profile `backend` |
 | **Cabinet** | кабинет `<org>/frontend` на `app.${DOMAIN}`, его `/api` — бэкенду (один origin) — `compose/frontend.yml`; приёмка — `make accept SVC=frontend` | profile `frontend` |
 | **Site** | индексируемый сайт `<org>/site` на корне `${DOMAIN}` (`www` → корень) — `compose/site.yml`; приёмка — `make accept SVC=site` | profile `site` |
 
@@ -82,8 +82,9 @@ make ship        # check + push + (на main) ssh-deploy. На чистом де
 ```
 Минимальный стек (traefik / crowdsec / landing)
 живёт сразу. Дальше — активация профилей: допиши переменные профиля (см.
-`.env.example`) в `.env` на VPS → `COMPOSE_PROFILES` + `make ship`. Сайт выкатывается тегом:
-`make bump SVC=site TAG=vX.Y.Z`, затем `make accept SVC=site` (первый релиз —
+`.env.example`) в `.env` на VPS и добавь профиль в `COMPOSE_PROFILES`. Движки (`postgres`, `storage`)
+поднимает `make ship`; бэкенд, кабинет и сайт — тегом: `make bump SVC=backend|frontend|site TAG=vX.Y.Z`,
+у кабинета и сайта затем приёмка — `make accept SVC=frontend` / `make accept SVC=site` (первый релиз на среде —
 [`docs/reference/ecosystem.md`](docs/reference/ecosystem.md)).
 
 ## Принципы
@@ -99,6 +100,8 @@ make ship        # check + push + (на main) ssh-deploy. На чистом де
 
 - **Registry** — образы сервисов тянутся из `REGISTRY_HOST` (дефолт `git.stit.tech`); тег —
   `<SVC>_TAG` в `.env`, выкатка — `make bump SVC=<svc> TAG=<tag>`.
+- **API** — контракт — `openapi.json` на теге бэкенда; кабинет ходит в API по `/api` своего адреса (один origin),
+  остальные клиенты — по `api.<домен>` ([`docs/reference/ecosystem.md`](docs/reference/ecosystem.md)).
 - **`.env`-контракт и multi-env** — [`.claude/rules/multi-env.md`](.claude/rules/multi-env.md).
 - **Restore из backup'а** — `make restore-pg SNAPSHOT=latest`
   ([`docs/reference/runbook.md`](docs/reference/runbook.md)).

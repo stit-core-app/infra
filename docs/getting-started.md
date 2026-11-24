@@ -28,8 +28,8 @@ live-проверок `make doctor` без `.env` — норма, не паде�
   поднятом раньше, версию называет `make doctor` (строка `docker engine`), обновление —
   `docs/reference/runbook.md § Docker Engine старше 25`.
 - Для каждого env опубликован домен с A-записью на IP соответствующего VPS (LE HTTP-01); сайту на
-  корне нужна ещё запись `www.<домен>`. Convention — `<env>.<domain>` или `<env>-<domain>`, но это вне
-  шаблона.
+  корне нужна ещё запись `www.<домен>`, кабинету — `app.<домен>`, API бэкенда — `api.<домен>` (или одна
+  wildcard-запись `*.<домен>`). Convention — `<env>.<domain>` или `<env>-<domain>`, но это вне шаблона.
 - Аккаунт в Gitea (`git.stit.tech`) с доступом к `<org>` и PAT для registry.
 - Локально: ansible 2.15+, git, ssh.
 
@@ -118,21 +118,33 @@ make ship          # commit + check + push + (на main) ssh-deploy
 
 ## 6. Активация дополнительных профилей
 
-По мере того как нужны postgres / storage / backend — заполняете секреты и активируете profile.
+По мере того как нужны postgres / storage / backend / кабинет / сайт — заполняете секреты и активируете profile.
 
 1. Возьмите набор переменных профиля из `.env.example` (контракт с комментариями,
    как что сгенерировать — `openssl rand` где нужен случайный секрет). Допишите
    заполненные `VAR=value` в `.env` на VPS.
 2. Там же в `.env` отредактируйте:
    ```
-   COMPOSE_PROFILES=postgres,storage,backend
+   COMPOSE_PROFILES=postgres,storage
    ```
-   (`storage` обязательно с `postgres` — backup делает pg_dumpall; deploy.sh валидирует.
-   `backend` тянет образ из registry — нужны логин из шага 3 и `BACKEND_TAG` в `.env`.)
+   (`storage` обязательно с `postgres` — backup делает pg_dumpall; deploy.sh валидирует.)
 3. `make ship` (без MSG, чистое дерево → push + deploy). Compose сам пересоздаёт
    сервисы, чей environment изменился.
+4. Сервис сервис-репо (`backend`, `frontend`, `site`) поднимает его первый тег: профиль в `COMPOSE_PROFILES` и
+   сразу `make bump SVC=<svc> TAG=vX.Y.Z` (образ — из registry, нужен логин из шага 3); профиль без тега роняет
+   `make deploy` (FAIL `image tags` в `make doctor`).
 
 Какой профиль какие переменные требует — `.claude/rules/multi-env.md § Profile-based opt-in`.
+
+**Бэкенд** (`<org>/backend`, профиль `backend`): секция `profile backend` в `.env` (с профилем `postgres`), затем
+`backend` в `COMPOSE_PROFILES` и сразу `make bump SVC=backend TAG=vX.Y.Z` — миграции нового тега идут раньше api,
+шина `nats` поднимается вместе с ним. Вне `ENV=dev` эталону бэкенда нужен Mailer форка
+(`docs/reference/runbook.md § Backend в restart-loop`).
+
+**Кабинет** (`<org>/frontend`, профиль `frontend`) — после бэкенда: его API — `/api` того же адреса. Запись
+`app.<домен>`, секция `profile frontend` в `.env`, затем `frontend` в `COMPOSE_PROFILES` и сразу
+`make bump SVC=frontend TAG=vX.Y.Z`; затем `make accept SVC=frontend` — код 0. Порядок —
+`docs/reference/ecosystem.md § Handoff-блок релиза`, «Первый релиз кабинета на среде».
 
 **Сайт** (`<org>/site`, профиль `site`) выкатывается тегом из registry: секция `profile site` в `.env`
 (на не-прод среде — ещё замок `STAGING_BASIC_AUTH_USERS` и `make deploy`), затем `site` в

@@ -11,7 +11,7 @@ Common failure modes на проектном VPS и что делать. Ordered
 | `-- host --` | `load1 … — хост перегружен`, `RAM available … — память на исходе` | `docker stats --no-stream` — кто ест CPU и память; всплеск запросов виден в журнале доступа (отчёт «бот × статус») |
 | | `disk … at N%` | `docker system df`, `du -sh /var/log/traefik` (копий журнала — до 14); restic-кеш — раздел «Restic backup не идёт» |
 | | `недавний OOM-kill на хосте` | `docker inspect -f '{{.State.OOMKilled}}' <контейнер>` — кого убили; потолок сайта — `mem_limit` в `compose/site.yml` |
-| `-- containers --` | `unhealthy: …`, `exited: …` | `make logs SVC=<svc>`; сайт — «Сайт не поднимается», `crowdsec` — «Edge отвечает 429 на всех адресах», `backend-migrate` — «Выкатка бэкенда: миграции и откат» |
+| `-- containers --` | `unhealthy: …`, `exited: …` | `make logs SVC=<svc>`; сайт — «Сайт не поднимается», кабинет — «Кабинет не поднимается», `backend` — «Backend в restart-loop», `backend-migrate` — «Выкатка бэкенда: миграции и откат», `crowdsec` — «Edge отвечает 429 на всех адресах» |
 | | `restart-loop: …` — перезапуск сейчас или второй за 10 минут | `make logs SVC=<svc>`; `traefik` — «Traefik перезапускается, edge не отвечает» |
 | `-- edge --` | `журнала доступа нет`, `журнал доступа N МиБ`, `запись старше 26 ч` | ротация или запись журнала не идёт — «Журнал доступа Traefik» |
 | | `edge не отвечает на 443` | `make ps`; `traefik` — «Traefik перезапускается, edge не отвечает» |
@@ -20,7 +20,7 @@ Common failure modes на проектном VPS и что делать. Ordered
 | | `edge — allowlist ботов: N из M …` (нет, старше 8 дн, сетей вне предела, лишние) | `make allowlist`; его WARN — «Allowlist ботов в CrowdSec» |
 | | `edge — задание идёт … дольше своего срока`, `сверка прервана`, `… не отвечает`, `нет списка источников`, `в образе нет ssl_client` | «Allowlist ботов в CrowdSec» |
 | | `edge — под баном боты: …` | адрес из allowlist или PTR поисковика без списка сетей под баном: снять — `docker exec crowdsec cscli decisions delete --ip <адрес>`; причина — «Бан адреса поисковика» |
-| `-- frontend --` | `frontend не healthy` | `make logs SVC=frontend`: env вне формата — строка лога называет ключ (`FRONTEND_SENTRY_DSN` в `.env`) |
+| `-- frontend --` | `frontend не healthy` | `make logs SVC=frontend`: env вне формата — строка лога называет ключ (`FRONTEND_SENTRY_DSN` в `.env`); `нет пробы` — у образа нет HEALTHCHECK, образ не по контракту (задача `<org>/frontend`); остальное — «Кабинет не поднимается или на его адресе не кабинет» |
 | | `кабинет: / через edge — …` | 500 сразу после выкатки — Traefik ещё не перечитал контейнер (до ~2 с), повтори `make status`; без CSP — образ не по контракту; остальное назовёт `make accept SVC=frontend` |
 | | `кабинет: /api отвечает не бэкенд` | `make ps`: контейнер `backend` не запущен или не healthy — «Backend в restart-loop»; роутер `frontend-api` снят — `compose/frontend.yml`, `make validate` (`cabinet origin`) |
 | | `кабинет: бэкенд отвергает Origin` | `HTTP_CORS_ORIGINS` бэкенда — не адрес кабинета: `make validate` (`cabinet origin`), затем `make deploy` |
@@ -83,7 +83,12 @@ Common failure modes на проектном VPS и что делать. Ordered
 docker logs backend --tail=100
 ```
 
+Env бэкенд проверяет на старте: отказ — запись ERROR `"msg":"start failed"` с причиной (пустой обязательный ключ — `… is required`) и выход с кодом 1. Образ — distroless, без shell: смотрят лог и `docker exec backend /app healthcheck`.
+
 - **PG_DSN ошибка:** проверь `POSTGRES_*` в `.env` на VPS (PG_DSN собирается интерполяцией в `compose/backend.yml`). Пустой пароль → заполни секцию profile postgres и `make deploy`.
+- **Пуст ключ секции `profile backend`** (`JWT_SECRET`, `AUDIT_RETENTION_DAYS`) — «Сервис падает на пустых секретах». `JWT_SECRET` из примеров репо бэкенда вне `ENV=dev` бэкенд тоже отвергает: новый — `openssl rand -hex 64`.
+- **`logmail: the log mailer runs in APP_ENV=dev only`** — среда не `dev` (`APP_ENV` бэкенда — `ENV` из `.env`), а у эталона бэкенда только dev-заглушка писем: вне `dev` ему нужен Mailer форка — задача `<org>/backend`.
+- **Шина** — бэкенд ждёт healthy `nats` (`depends_on`) и без JetStream (`-js` в `compose/nats.yml`) не стартует: `make logs SVC=nats`.
 
 ## Выкатка бэкенда: миграции и откат
 
@@ -111,6 +116,15 @@ docker logs backend --tail=100
 - **Адреса сайта отвечают 5xx от edge** — контейнер есть, но не здоров (`starting`, `unhealthy`): роутеры остаются (`allowEmptyServices`), edge отвечает 500, затем 503. `make logs SVC=site`.
 - **Сменился домен** — `make recreate SVC=site`, не `restart`: origin проштампован в файлы на старте контейнера.
 
+## Кабинет не поднимается или на его адресе не кабинет
+
+- **`make bump SVC=frontend` отказал** — тега нет в registry или образ не стал healthy за 90 с: верб вернул прежний тег в `.env` и поднял кабинет на нём (у первого тега прежнего нет). `make logs SVC=frontend`: на env вне формата контейнер выходит с кодом 1 до первого ответа, и строка лога называет ключ (`FRONTEND_SENTRY_DSN`); значение в `.env` — не часть тега, с ним не поднимется и прежний тег: исправь значение, затем `make deploy`. Pull — «Образ сервиса не пуллится из registry».
+- **`make deploy` падает на `invalid reference format`** (FAIL `image tags` в `make doctor`) — профиль `frontend` включён, а `FRONTEND_TAG` пуст: первый тег ставит `make bump SVC=frontend TAG=vX.Y.Z` (порядок первого релиза — `docs/reference/ecosystem.md`).
+- **Адрес кабинета отвечает 404 от edge** — роутеров кабинета нет: контейнера `frontend` нет (`make ps`, профиль `frontend` в `COMPOSE_PROFILES`).
+- **Адрес кабинета отвечает 5xx от edge** — контейнер есть, но не здоров (`starting`, `unhealthy`): роутеры остаются (`allowEmptyServices`), edge отвечает 500, затем 503; сразу после `make bump` так до ~2 с, пока Traefik не перечитал контейнер. `make logs SVC=frontend`.
+- **Обновление сессии и выход отвечают 403 `ORIGIN_NOT_ALLOWED`** — бэкенд не узнаёт `Origin` кабинета: `HTTP_CORS_ORIGINS` бэкенда — не адрес кабинета (`make validate`, проверка `cabinet origin`) или `DOMAIN` — не запись хоста (при профиле `frontend` его отвергает `make deploy`: `ENV-ERR: DOMAIN`).
+- **Сменился домен** — `make deploy`: адрес кабинета — литерал `app.${DOMAIN}` в его роутерах и в `HTTP_CORS_ORIGINS` бэкенда, compose пересоздаёт оба сервиса; запись `app.<домен>` — в DNS.
+
 ## Traefik не выдаёт LE-cert
 
 **Симптом:** `curl https://api.<DOMAIN>` отдаёт SELF_SIGNED или TIMEOUT, в логах traefik — `unable to obtain ACME certificate`.
@@ -122,6 +136,7 @@ docker logs traefik --tail=200 | grep -i 'acme\|challenge'
 Чек-лист:
 - A-record на `api.<DOMAIN>` указывает на IP VPS? `dig +short api.<DOMAIN>`.
 - Сайт: у `www.<DOMAIN>` своя A-запись (роутер `site-www`); у среды на поддомене имени `www` обычно нет — ошибка ACME на нём ожидаема, `make doctor` предупреждает (`dns`).
+- Кабинет: у `app.<DOMAIN>` своя A-запись (роутеры `frontend` и `frontend-api`) — при профиле `frontend` её проверяет `make doctor` (`dns`).
 - Порт 80 открыт извне? HTTP-01 challenge ходит на `:80/.well-known/acme-challenge/...`.
 - Rate limit LE: 50 cert/week per registered domain. Если хитанули — ждать неделю или использовать staging endpoint (отдельный `caServer` в traefik.yml).
 - `/letsencrypt/acme.json` существует и `chmod 0600`? Иногда после восстановления volume'а права слетают.
@@ -290,7 +305,7 @@ docker exec backup restic check
 make bump SVC=backend TAG=v0.1.0   # с workstation (проксируется на VPS) или на VPS
 ```
 
-`BACKEND_TAG` живёт строго в `.env` на VPS (конвенция `<SVC>_TAG`). `make bump` правит его и делает force-recreate — rollback это тот же bump на старый тег; релиз бэкенда с миграцией — сначала `make migrate SVC=backend CMD=down`, порядок — «Выкатка бэкенда: миграции и откат». Неудавшийся bump откатывается сам: образ не найден или не стал healthy за 90 с — верб возвращает прежний тег в `.env`, поднимает сервис на нём и выходит с ошибкой; у первого тега сервиса прежнего нет — он остаётся в `.env`.
+`BACKEND_TAG` живёт строго в `.env` на VPS (конвенция `<SVC>_TAG`). `make bump` правит его и делает force-recreate — rollback это тот же bump на старый тег; релиз бэкенда с миграцией приложения — сначала `make migrate SVC=backend CMD=down`, с миграцией кита — только выкаткой вперёд, порядок — «Выкатка бэкенда: миграции и откат». Неудавшийся bump откатывается сам: образ не найден или не стал healthy за 90 с — верб возвращает прежний тег в `.env`, поднимает сервис на нём и выходит с ошибкой; у первого тега сервиса прежнего нет — он остаётся в `.env`.
 
 Infra rollback (compose/configs):
 

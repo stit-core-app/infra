@@ -241,10 +241,15 @@ blocked-by: —
     и «одна поверхность — один форк», контракт API, шаг `WHO` с порядком ломающей выкатки, первый релиз кабинета,
     откат с миграцией приложения и кита; номер шага в runbook, фазы потребителей в `/plan` хаба (`program.md`),
     бэклог `frontend-strategy-line`. `P/prose.py S7` → ✓ 18, ✗ 0; `make check` → `✓ check clean`
-- [ ] **S8** — Документы хаба: `CLAUDE.md`, `README.md`, `docs/reference/architecture.md` (схема, сети, данные, роли,
+- [x] **S8** — Документы хаба: `CLAUDE.md`, `README.md`, `docs/reference/architecture.md` (схема, сети, данные, роли,
   «что не в шаблоне»), `runbook.md` (сигналы `-- frontend --`, приёмка кабинета, сбои кабинета и бэкенда),
   `docs/getting-started.md`
   - Проверка: grep-список § Проза по этим файлам → ✗ 0; `make check` → зелёный · Закрывает: AC8 · Зависит от: S7
+  - Сделано: `CLAUDE.md` и `README.md` — контракт API и блок потребителям, первый тег сервис-репо — `make bump`;
+    `architecture.md` — схема с кабинетом и `app.D/api`, бэкенд, данные, роль `edge`, бот и следующая поверхность;
+    runbook — «Кабинет не поднимается…», сбои старта бэкенда (env, Mailer вне dev, шина), DNS `app`, `нет пробы`,
+    откат с миграцией приложения и кита; `getting-started.md` — DNS, профили движков и сервис-репо, бэкенд и кабинет.
+    `P/prose.py S8` → ✓ 27, ✗ 0; `make check` → `✓ check clean`
 - [ ] **S9** — Правила и `docs/project/` (SEC-07; «Соседям» security — «не path-based», `read_only`): `traefik-routing`
   — исключение «один origin для кабинета»; `compose-and-services` — статика без root и только для чтения,
   init-контейнер, выкатка с зависимостями; `multi-env`, `secrets-and-env`, `make-first`; `docs/project/README.md` и
@@ -344,6 +349,8 @@ blocked-by: —
   решению программы: раздел правил `<org>/frontend` в strategy заводит P8.
 - Список § Проза прогоняет `P/prose.py`: шаблон — code span, обратная кавычка внутри — `.`; строки S5 переписаны
   так, смысл тот же.
+- Первый тег бэкенда, кабинета и сайта в путях онбординга — `make bump` сразу после профиля, движки — `make ship`:
+  профиль сервис-репо без тега роняет `make deploy`, а тег руками в `.env` — второй способ выкатки.
 
 ## Handoff
 - SPA (`harden-runtime`, P7): ожидания хаба к образу кабинета — `P/coverage.md § Образ кабинета`; в `deployment.md`
@@ -364,6 +371,6 @@ blocked-by: —
 
 ## Где мы сейчас
 План принят дирижёром 24.11. Этап A1 (S1–S6) принят: перепроверка валидатора на `98a0079` — PASS
-(`M/validation-add-frontend-service-A1.md`). Этап A2: S7 сделан — канон экосистемы про кабинет, контракт API и блок
-для его потребителей. Дальше — S8: документы хаба (`CLAUDE.md`, `README.md`, `architecture.md`, `runbook.md`,
-`getting-started.md`); короткие строки отката там — «с миграцией приложения» (неблокирующее 4 перепроверки).
+(`M/validation-add-frontend-service-A1.md`). Этап A2: S7 — канон экосистемы про кабинет, контракт API и блок для его
+потребителей; S8 — документы хаба. Дальше — S9: правила `.claude/rules/` и `docs/project/`; строка отката в
+`make-first.md` и в `Makefile` — «с миграцией приложения» (неблокирующее 4 перепроверки).

@@ -49,7 +49,8 @@ validate / plan / ship. Живого стека локально нет: при�
 `compose/frontend.yml` (кабинет на `app.${DOMAIN}`, его `/api` — бэкенду) и `compose/site.yml` (сайт на корне
 `${DOMAIN}`); бот добавляется `/add-service`. Handoff-блок
 релиза сервис-репо (у сайта — и строки `AI-BOTS`, `PROXY`) хаб применяет по шагам
-`docs/reference/ecosystem.md § Handoff-блок релиза`.
+`docs/reference/ecosystem.md § Handoff-блок релиза`. Контракт API — `openapi.json` на теге бэкенда: блок бэкенда для
+потребителей API хаб ведёт фазами в `frontend/` и `mobile/` — до выкатки, если правка ломающая.
 **Читает:** `<org>/strategy` (форк `business-strategy-template`) — продуктовый контекст (vision,
 surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 
@@ -92,7 +93,7 @@ surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 Always-on (traefik / crowdsec / landing — заглушка корня до первого деплоя сайта) поднимается на
 identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend` / `frontend` / `site` — opt-in через
 `COMPOSE_PROFILES`, активируются после заполнения их секций секретов в `.env` (единственный источник
-секретов, живёт только на VPS).
+секретов, живёт только на VPS); `backend`, `frontend` и `site` — ещё и первым тегом: `make bump`.
 Сети: `proxy` (наружу), `backend-net` (internal). См. `.claude/rules/multi-env.md` +
 `docs/reference/architecture.md`.
 
@@ -108,7 +109,7 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 | | `deploy` / `render` | server-side: git pull → render → compose up --wait / envsubst для `*.tpl` |
 | OPS | `ps` / `logs SVC=` / `restart SVC=` / `recreate SVC=` / `build SVC=` | статус / логи / рестарт / пересоздать (подхват нового значения `.env` или тега) / сборка образа сервиса |
 | | `bump SVC= TAG=` | бамп image-тега: правит `<SVC>_TAG` в `.env` на VPS, миграции init-контейнером `<svc>-migrate` нового тега, force-recreate с зависимостями, ждёт healthy; отказ — возврат на прежний тег; `site` — и allowlist ботов. Единственный канон бампа |
-| | `migrate SVC= CMD=` | миграции init-контейнером `<svc>-migrate` разовым запуском: `CMD` — `version`, `up` или `down`, `TAG=` — образ другого релиза; откат релиза с миграцией — `down`, затем `bump` на прежний тег |
+| | `migrate SVC= CMD=` | миграции init-контейнером `<svc>-migrate` разовым запуском: `CMD` — `version`, `up` или `down`, `TAG=` — образ другого релиза; откат релиза с миграцией приложения — `down`, затем `bump` на прежний тег |
 | | `backup` / `restore-pg SNAPSHOT=` | one-shot backup / restore postgres из restic |
 | | `allowlist` | allowlist ботов в CrowdSec: сети вендоров по `ai-bots.sources` и `robots.txt` сайта |
 | | `accept SVC=site` / `accept SVC=frontend` | приёмка после деплоя машиной. Сайт: смок edge и сайта, адрес, методы, заголовки, форма, UA-проба, журнал, отказ WAF; профиль среды — у контейнера. Кабинет: запуск без привилегий, смок `-- frontend --`, адрес, заголовки, один origin с API |

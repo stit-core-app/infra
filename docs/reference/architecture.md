@@ -5,34 +5,40 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 ## Слои
 
 ```
-                    Internet
-                       │
-                  ┌────┴─────┐
-                  │ Traefik  │ ──── HTTP-01 LE → Let's Encrypt
-                  │+CrowdSec │ ──── журнал доступа /var/log/traefik
-                  └────┬─────┘
-                       │ proxy network
-             ┌─────────┴─────────┐
-             │                   │
-       ┌─────┴─────┐       ┌─────┴─────┐
-       │   Site    │       │  Backend  │
-       │ (D, www.D)│       │  (api.D)  │
-       └───────────┘       └─────┬─────┘
-                                 │ backend-net
-                                 ↓
-                           ┌─────────┐
-                           │Postgres │
-                           └─────────┘
+                         Internet
+                            │
+                       ┌────┴─────┐
+                       │ Traefik  │ ──── HTTP-01 LE → Let's Encrypt
+                       │+CrowdSec │ ──── журнал доступа /var/log/traefik
+                       └────┬─────┘
+                            │ proxy network
+         ┌──────────────────┼──────────────────┐
+         │                  │                  │
+   ┌─────┴─────┐      ┌─────┴─────┐     ┌──────┴──────┐
+   │   Site    │      │  Cabinet  │     │   Backend   │
+   │ (D, www.D)│      │  (app.D)  │     │ (api.D и    │
+   └───────────┘      └───────────┘     │  app.D/api) │
+                                        └──────┬──────┘
+                                               │ backend-net
+                                               ↓
+                                      ┌─────────────────┐
+                                      │ Postgres, NATS  │
+                                      └─────────────────┘
 ```
 
 Дополнительно:
+- **Backend** (`compose/backend.yml`, профиль `backend`): API на `api.${DOMAIN}` и на `/api` адреса кабинета; образ
+  distroless — здоровье проверяет сам бинарь (`/app healthcheck`), env — по контракту бэкенда (его `.env.example` и
+  handoff релиза). Контракт API — `openapi.json` на теге бэкенда (`docs/reference/ecosystem.md`).
 - **Site** (`compose/site.yml`, профиль `site`): корень `${DOMAIN}`; `www.${DOMAIN}` — 301 на корень роутером,
   который не проксирует (`noop@internal`); форма `POST /api/contact` — свой роутер с лимитами частоты и тела;
   `/_image` — 403 на edge. Пока сайта нет, корень держит заглушка `landing` — с ней выпускается сертификат
   корня; при сайте на корне её прунит `/de-template`.
 - **Frontend** (`compose/frontend.yml`, профиль `frontend`): кабинет на `app.${DOMAIN}` — статика nginx без root, с
   корнем только для чтения. Его API — `/api` того же адреса: роутер `frontend-api` ведёт его на сервис `backend`
-  (один origin, без CORS); `HTTP_CORS_ORIGINS` бэкенда — тот же адрес, согласие держит `make validate`.
+  (один origin, без CORS); `HTTP_CORS_ORIGINS` бэкенда — тот же адрес, согласие держит `make validate`. CSP ставит
+  образ, остальные заголовки безопасности — edge; контракт образа — `docs/reference/deployment.md` в
+  `<org>/frontend`.
 - **Backup** (restic, in-container crond): сидит сбоку, ежедневно делает `pg_dumpall | gzip | restic backup --stdin` (один файл-снапшот, не volume tree). `RESTIC_REPOSITORY` задаётся в `.env` без local-default'а — чтобы исключить случайный указатель на проектный minio (host failure уносит и postgres-data, и репо).
 - **NATS** (`compose/nats.yml`, профиль `backend`): шина событий бэкенда с JetStream — без неё и стримов своих
   доменов бэкенд не стартует. Слушает только `backend-net`, порт наружу не публикуется; аутентификации нет — в сети
@@ -80,6 +86,7 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 | `/var/log/traefik` (каталог хоста) | журнал доступа и его 14 сжатых копий | нет |
 
 Секреты в volume'ах не живут: сервисы получают их через `environment:` (интерполяция из `.env`), rendered-конфиги (`configs/traefik/traefik.yml`) пересобираются render-configs.sh на каждом deploy.
+Сайт и кабинет состояния не держат — томов у них нет: всё в образе тега, кабинет пишет только в `tmpfs` `/tmp`.
 
 ## Внешние зависимости
 
@@ -123,7 +130,7 @@ laptop оператора                          VPS
                                          allowlist ботов (при профиле site)
 ```
 
-Никаких runner'ов, push-trigger'ов, gitea-CI. Образы сервисов собирает и пушит в registry сервис-репо своим `/release`, затем здесь `make bump SVC=<svc> TAG=<tag>` — правит `<SVC>_TAG` в `.env` на VPS, гоняет init-контейнер миграций нового тега, force-recreate'ит сервис и ждёт healthy (отказ — возврат на прежний тег). Image-теги живут строго в `.env` (конвенция `<SVC>_TAG`). Сайт после выкатки принимает `make accept SVC=site`; handoff-блок релиза — `docs/reference/ecosystem.md`.
+Никаких runner'ов, push-trigger'ов, gitea-CI. Образы сервисов собирает и пушит в registry сервис-репо своим `/release`, затем здесь `make bump SVC=<svc> TAG=<tag>` — правит `<SVC>_TAG` в `.env` на VPS, гоняет init-контейнер миграций нового тега, force-recreate'ит сервис и ждёт healthy (отказ — возврат на прежний тег). Image-теги живут строго в `.env` (конвенция `<SVC>_TAG`). Сайт и кабинет после выкатки принимают `make accept SVC=site` и `make accept SVC=frontend`; handoff-блок релиза — `docs/reference/ecosystem.md`.
 
 ## Cockpit-сводка и серверный смок
 
@@ -174,7 +181,8 @@ Postgres / MinIO+backup / edge+app на отдельных VPS (нескольк
 
   Project name = имя директории; split-хосты — физически разные VPS, коллизий
   томов нет; каждый держит свой `.env` (identity + секреты сервисов его роли).
-  Сайт — в роли `edge`: CrowdSec читает журнал Traefik и `robots.txt` сайта по сети `proxy`.
+  Сайт — в роли `edge`: CrowdSec читает журнал Traefik и `robots.txt` сайта по сети `proxy`. Кабинет — там же, рядом
+  с бэкендом: его `/api` edge ведёт на сервис `backend` того же хоста.
 - **Per-host backup**: при split backup (роль `storage`) делает `pg_dumpall` к
   Postgres на db-хосте по сети; co-location-проверка `storage⇒postgres` активна
   только при `HOST_ROLE=all`.
@@ -192,9 +200,14 @@ TLS/шифрование cross-host трафика; репликация / HA / 
 
 ## Что НЕ в шаблоне (overlay-services)
 
-Если проекту нужно — добавляешь fragment в `compose/`:
+Если проекту нужно — добавляешь fragment в `compose/` (skill `add-service`):
 
+- **Бот** (`<org>/<bot>`) — `compose/<bot>.yml` по карте сервисов, образ сервис-репо.
+- **Следующая кабинетная поверхность** — свой форк `<org>/frontend` и свой сервис на своём адресе по образцу
+  `compose/frontend.yml`.
 - **Redis** (cache) — `compose/redis.yml` + backend-net.
 - **Worker** (отдельный binary) — `compose/worker.yml`, обычно тот же image что backend, но `command: /app/worker`.
+
+Коллектора телеметрии в стеке нет: бэкенд идёт с `OTEL_SDK_DISABLED=true`, метрики и трейсы — стек проекта.
 
 Принцип: один файл = один сервис. Makefile собирает `-f` аргументы автоматически.
