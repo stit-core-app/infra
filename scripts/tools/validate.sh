@@ -157,8 +157,13 @@ shopt -u globstar nullglob
 if [ ! -f .env.example ]; then
   rec ".env coverage" FAIL ".env.example отсутствует" ".env.example отсутствует"
 else
-  used=$(grep -rhoP '(?<!\$)\$\{[A-Z_][A-Z0-9_]*' compose/ configs/ docker-compose.yml 2>/dev/null \
-          | sed 's/${//' | sort -u)
+  # $VAR без скобок — тоже подстановка: у compose и у envsubst (.tpl), их файлы и читают две
+  # строки ниже. В шелл-скриптах configs/ $VAR — переменные самих скриптов, в отрендеренных
+  # конфигах — значения (хеш замка).
+  used=$({ grep -rhoP '(?<!\$)\$\{[A-Z_][A-Z0-9_]*' compose/ configs/ docker-compose.yml 2>/dev/null
+           grep -hoP '(?<!\$)\$[A-Z_][A-Z0-9_]*' docker-compose.yml compose/*.yml 2>/dev/null
+           grep -rhoP --include='*.tpl' '(?<!\$)\$[A-Z_][A-Z0-9_]*' configs/ 2>/dev/null; } |
+         sed -E 's/^\$\{?//' | sort -u)
   missing=()
   while read -r var; do
     [ -z "$var" ] && continue
