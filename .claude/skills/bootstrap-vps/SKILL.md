@@ -55,12 +55,12 @@ make ship  # render-configs перерендерит traefik.yml, traefik под
 
 1. **VPS provisioned**, у тебя есть IP и root-доступ по SSH ключу (минимум один ключ в `/root/.ssh/authorized_keys`).
 
-2. **DNS** для `${DOMAIN}` (а также `api.${DOMAIN}`, `www.${DOMAIN}` у сайта etc. — по сабдоменам, которые будут активированы позже) указывает на IP VPS — нужно для HTTP-01 ACME challenge.
+2. **DNS** для `${DOMAIN}` (а также `api.${DOMAIN}`, `app.${DOMAIN}` у кабинета, `www.${DOMAIN}` у сайта etc. — по сабдоменам, которые будут активированы позже) указывает на IP VPS — нужно для HTTP-01 ACME challenge.
 
 3. **Gitea-репо** `<client-org>/infra` существует и склонирован из шаблона `project-infra-template-compose`.
 
 4. **Доступ к registry** `REGISTRY_HOST` (дефолт `git.stit.tech`) — Gitea-аккаунт с PAT, которым
-   VPS будет пуллить образы сервис-репо (нужен к активации профилей `backend` и `site`, шаг 7).
+   VPS будет пуллить образы сервис-репо (нужен к активации профилей `backend`, `frontend` и `site`, шаг 7).
 
 Без любого из этих пунктов — стопори, проси подготовить.
 
@@ -165,14 +165,15 @@ make deploy
 Каждый сервис кроме always-on'а — за `COMPOSE_PROFILES`. Активация — два шага:
 1. Дописать секцию секретов профиля в `.env` на VPS (контракт — `.env.example`;
    комментарии там объясняют, как сгенерировать каждое значение).
-2. Обновить `COMPOSE_PROFILES` в `.env` и `make ship`.
+2. Обновить `COMPOSE_PROFILES` в `.env` и `make ship` — у движков (`postgres`, `storage`); сервис сервис-репо
+   (`backend`, `frontend`, `site`) поднимает его первый тег — `make bump` сразу после профиля (ниже).
 
 Оператор берёт набор переменных профиля из `.env.example`, генерирует случайные
 пароли где надо (`openssl rand`), дописывает блок `VAR=value` в `.env`.
 
 После дописывания — на VPS:
 ```bash
-$EDITOR .env   # COMPOSE_PROFILES=postgres,storage,backend
+$EDITOR .env   # COMPOSE_PROFILES=postgres,storage
 make ship
 ```
 
@@ -186,8 +187,14 @@ make ship
 
 **Backend** (и любой образ сервис-репо) тянется из `REGISTRY_HOST`, поэтому до его профиля VPS
 логинится в registry: оператор сам выполняет на VPS `docker login <REGISTRY_HOST>` с PAT из Gitea
-(PAT в чат не попадает — rule `env-local`); тег — `BACKEND_TAG` в `.env`, дальше выкатка
-`make bump SVC=backend TAG=<tag>`.
+(PAT в чат не попадает — rule `env-local`); секция `profile backend` (с профилем `postgres`), затем `backend` в
+`COMPOSE_PROFILES` и сразу `make bump SVC=backend TAG=<tag>` — он ставит `BACKEND_TAG` и гоняет миграции нового
+тега раньше api. Вне `ENV=dev` эталону бэкенда нужен Mailer форка (runbook, «Backend в restart-loop»).
+
+**Frontend** (кабинет, `<org>/frontend`) — после бэкенда: его API — `/api` того же адреса. Секция
+`profile frontend` в `.env`, затем `frontend` в `COMPOSE_PROFILES` и сразу `make bump SVC=frontend TAG=<tag>`;
+затем `make accept SVC=frontend` — код 0. Нужны Docker Engine ≥ 25 (`make doctor`, строка `docker engine`) и
+запись `app.${DOMAIN}`; порядок — `docs/reference/ecosystem.md` («Первый релиз кабинета на среде»).
 
 **Restic endpoint** живёт в `RESTIC_REPOSITORY` в `.env`. Оператор выбирает:
 - external managed S3 (recommended для prod): `s3:https://s3.example.com/<p>-<env>-backups`
@@ -209,7 +216,8 @@ make ship MSG="feat(foo): bar"   # add -A + commit + check + push + (на main) 
 ### Verify
 
 - `make ps` — always-on сервисы healthy.
-- `https://${DOMAIN}/` — заглушка отдаётся через traefik + LE; сайт на корне — `make accept SVC=site` (код 0).
+- `https://${DOMAIN}/` — заглушка отдаётся через traefik + LE; сайт на корне — `make accept SVC=site` (код 0),
+  кабинет — `make accept SVC=frontend` (код 0).
 - `configs/traefik/traefik.yml` на VPS непустой (render отработал).
 
 ### Backup smoke-test (после активации storage профиля)

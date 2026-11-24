@@ -29,7 +29,8 @@ make status
   pure-local (`status.sh`): docker тут не дёргается.
 - `== Server ==` — серверный смок VPS (host-витали load/RAM/swap/disk/OOM + здоровье
   контейнеров unhealthy/exited/restart-loop + edge: журнал доступа, его разбор CrowdSec, allowlist и
-  баны ботов + сайт: liveness, `/` по среде, `robots.txt`, `sitemap.xml`). Собирает таргет `make status`
+  баны ботов + кабинет `-- frontend --`: liveness, `/` через edge с CSP образа, `/api` отвечает бэкенд и пускает
+  `Origin` кабинета + сайт: liveness, `/` по среде, `robots.txt`, `sitemap.xml`). Собирает таргет `make status`
   через смок (`smoke-run.sh` на VPS / `ssh.sh smoke` с workstation). Свои `ATTENTION:`-строки — чейнить
   как Critical (→ triage); что значит каждая — `docs/reference/runbook.md`. `SKIP` — нет `.env.local`
   (connection не задан) или VPS недоступен; это норма, не падение.
@@ -64,11 +65,11 @@ make status
 | Сигнал из `make status` / задачи | Действие — чейн |
 |---|---|
 | `== Critical ==` ≠ none (upstream behind-drift) | → skill `triage` |
-| `== Server ==` ATTENTION (host-pressure: disk/RAM/load/OOM, unhealthy/exited/restart на VPS, edge, сайт) | → skill `triage` |
+| `== Server ==` ATTENTION (host-pressure: disk/RAM/load/OOM, unhealthy/exited/restart на VPS, edge, кабинет, сайт) | → skill `triage` |
 | Багфикс / «сломалось» / «не поднимается» / трейс | → skill `triage` (не `plan`) |
 | Проект не инициализирован (origin ещё template ИЛИ нет stable `docs/project/stack.md`) | → skill `init-project` (первым делом) |
 | `== Plan ==` активный `in-progress` | продолжи со следующего открытого шага («Где мы сейчас») |
-| Задача целиком про один сиблинг: фича бэка / фронта / сайта / бота, задача мобильному приложению, правка дизайна продукта | → работа в `../<repo>` его обвязкой — сессией корня проекта или её фоновым агентом (`CLAUDE.md § Оркестрация`); выкатка тега — вернись сюда, шаги handoff-блока релиза (`docs/reference/ecosystem.md`): `make bump`, у сайта — ещё `make accept SVC=site` (у mobile и strategy выкатки отсюда нет) |
+| Задача целиком про один сиблинг: фича бэка / фронта / сайта / бота, задача мобильному приложению, правка дизайна продукта | → работа в `../<repo>` его обвязкой — сессией корня проекта или её фоновым агентом (`CLAUDE.md § Оркестрация`); выкатка тега — вернись сюда, шаги handoff-блока релиза (`docs/reference/ecosystem.md`): `make bump`, у кабинета и сайта — ещё `make accept SVC=frontend` / `SVC=site`; блок бэкенда для потребителей API — фазы в `frontend/` и `mobile/` до выкатки ломающей правки (у mobile и strategy выкатки отсюда нет) |
 | Задача сквозная (несколько репо) | → skill `plan`: фаза на репо → фазы в соседних репо (сессия корня или её фоновые агенты) → выкатка здесь |
 | Задача = новый сервис в стек | → skill `add-service` |
 | Задача = restore / потеря данных / host crashed | → skill `dr-restore` |

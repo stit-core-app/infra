@@ -30,6 +30,9 @@ description: Добавить новый сервис в проектную ин
   `compose/frontend.yml` или `compose/site.yml`:
   `image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<svc>:${<SVC>_TAG}`, тег — `# <SVC>_TAG=`
   в `.env.example`, выкатка — `make bump SVC=<svc> TAG=<tag>` (контракт — `docs/reference/ecosystem.md`).
+- **Вводные сервис-репо** — из его контракта, а не у оператора: контракт образа (у кабинета —
+  `docs/reference/deployment.md` форка, у сайта — `docs/reference/infra-handoff.md`: порт, проба здоровья, env,
+  запуск, требования к edge) и блок INFRA-HANDOFF его `/release`.
 - **Сабдомен** (если public): `<sub>.${DOMAIN}`. Проверить: `grep -r 'Host(\`<sub>' compose/`.
 - **Тип доступа**:
   - public с UI/API (требует WAF + rate-limit) → `crowdsec@file,secure-headers@file,rate-limit@file`
@@ -61,10 +64,10 @@ services:
       - backend-net   # internal-only
       # - proxy       # если публичный
     healthcheck:
-      # Для Go-сервисов на stit-core/golibinfra (форк stit-core/go-backend-template):
-      # httpkit регистрирует /health (liveness) и /ready (с probes). Для
-      # docker compose depends_on достаточно /health.
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:<port>/health"]
+      # Проба — по контракту образа: команда в образе (Go-сервис на golibinfra — сам бинарь,
+      # ["CMD", "/app", "healthcheck"]: образ distroless, без shell и wget), HTTP-проба инструментом,
+      # который в образе есть, или HEALTHCHECK образа — тогда здесь только частота (кабинет).
+      test: ["CMD", "<команда пробы из контракта образа>"]
       interval: 30s
       timeout: 5s
       retries: 5
@@ -80,7 +83,7 @@ services:
     #   traefik.http.services.<svc>.loadbalancer.server.port: "<port>"
 ```
 
-Используй `compose/backend.yml` как образец для public-сервиса с секретами; `compose/postgres.yml` — для internal с persistence.
+Используй `compose/backend.yml` как образец для public-сервиса с секретами; `compose/frontend.yml` — для статики без root; `compose/postgres.yml` — для internal с persistence.
 
 ### 1a. Вариант: Node-сервис на корневом домене
 
@@ -108,6 +111,27 @@ services:
 тоже его. Вторую поверхность принимают руками по контракту сайта (`infra-handoff.md`, § Edge и § Боты) —
 пробами, как в `scripts/tools/accept.sh`, — а политику её ИИ-ботов сверяют с политикой `site` (allowlist у
 CrowdSec общий).
+
+### 1b. Вариант: следующая кабинетная поверхность
+
+Следующая поверхность маршрута приложения strategy — свой форк `<org>/frontend` и свой сервис хаба (кабинет
+шаблона — `compose/frontend.yml` — в стеке из коробки). Образец — `compose/frontend.yml` целиком; вводные —
+контракт образа (`docs/reference/deployment.md` форка) и блок INFRA-HANDOFF его первого `/release`; нормы — rules
+`compose-and-services` («Статика без root») и `traefik-routing` («Кабинет»):
+
+- имя сервиса, `container_name`, профиль, `<SVC>_TAG` и роутеры (`<имя>`, `<имя>-api`) — по имени поверхности; адрес
+  — свой сабдомен `<имя>.${DOMAIN}`;
+- `/api` её адреса — роутер на сервис `backend` с цепочкой API и priority 1000: один origin, без CORS; адрес
+  поверхности — ещё одна запись `HTTP_CORS_ORIGINS` в `compose/backend.yml` (через запятую), иначе обновление сессии
+  и выход получают 403 `ORIGIN_NOT_ALLOWED`;
+- запуск — как у `frontend`: `read_only`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges`; проба —
+  HEALTHCHECK образа, compose задаёт только частоту; порт наружу не публикуется;
+- env — ключи контракта образа (`SENTRY_DSN` — из своего ключа `.env`, `SENTRY_ENVIRONMENT: ${ENV}`);
+- фрагмент — в `ROLE_FILES[edge]` (`scripts/deploy.sh`), сабдомен — в `scripts/preflight-dns.sh` при её профиле.
+
+Что знает только сервис `frontend`: проверка `cabinet origin` в `make validate`, смок `-- frontend --` и
+`make accept SVC=frontend` (бэклог `cabinet-surfaces-gate`). Вторую поверхность принимают руками по разделам
+приёмки кабинета — пробами, как в `scripts/tools/accept-frontend.sh`.
 
 ### 2. Секреты через .env (если нужны)
 
@@ -158,7 +182,7 @@ CrowdSec общий).
 1. `scripts/tools/smoke.d/90-<svc>.sh` — бежит **на хосте**, read-only, self exit 0; печатает
    блок `-- <svc> --` + строки; на проблеме — `ATTENTION: <msg>` в колонке 0 (его ловит
    smartdev → triage). Контракт — в шапке `scripts/tools/smoke-run.sh`; образец — `10-host.sh`, HTTP-сервис —
-   `90-site.sh`.
+   `90-site.sh`, кабинет с API за edge — `90-frontend.sh`.
 2. Префикс `90-` — после базовых `10-host`/`20-containers` (порядок лексикографический).
 
 Так смок «растёт по мере развития инфры»: каждый новый сервис со своим сигналом докладывает файл.
@@ -175,7 +199,7 @@ CrowdSec общий).
 ## Чек-лист
 
 - [ ] `compose/<svc>.yml` существует с pinned image
-- [ ] Healthcheck указан
+- [ ] Healthcheck указан — по контракту образа (команда, которая в образе есть, или HEALTHCHECK образа)
 - [ ] `networks:` явный список
 - [ ] Если public — `proxy` сеть + traefik labels с минимум `crowdsec@file`
 - [ ] Если читает секреты — `${VAR}` в `environment:` + декларация в `.env.example` + оператор дописал значения в `.env` на VPS
@@ -185,10 +209,13 @@ CrowdSec общий).
 - [ ] `make validate` зелёный
 - [ ] (Если bespoke-сигнал вне `docker ps`) — `scripts/tools/smoke.d/90-<svc>.sh` для `== Server ==`
 - [ ] (Node-сервис на корне) — роутеры корня и `www` (`noop@internal`), `/healthz` у контейнера и Traefik, без `read_only`, origin из `.env`
+- [ ] (Кабинетная поверхность) — роутеры `<имя>` и `<имя>-api` (→ `backend`), адрес — и в `HTTP_CORS_ORIGINS`, `read_only` + `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges`, проба — HEALTHCHECK образа
 
 ## Anti-patterns
 
 - Сервис без healthcheck — `depends_on: service_healthy` для зависимых не сработает.
+- Проба мимо контракта образа: `wget`, которого в образе нет (distroless), — сервис никогда не healthy; `/health` у
+  статики, которая на любой путь отдаёт запасную страницу с 200, — проба всегда зелёная.
 - `:latest` "временно" — никогда не временно.
 - Public без `crowdsec@file` — открыт миру без WAF.
 - Inline-значение секрета в compose (`password: hunter2`) — только `${VAR}` из `.env`.

@@ -31,7 +31,8 @@ description: Углублённая проработка hosted-сервиса �
 
 `subtype` ∈ {`backend`, `frontend`, `datastore`, `infra`}.
 `hosting` ∈ {`here`, `external`}. service-doc заводим **только** для
-`hosting: here`; `external` остаётся строкой в `stack § Service map`.
+`hosting: here`; `external` (чужой хостинг: SaaS, соседний проект) остаётся строкой в `stack § Service map`.
+Бэкенд, кабинет и сайт из своих репо — `here`: их образы выкатывает хаб.
 
 ## Что делать сразу при запуске
 

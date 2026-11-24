@@ -16,7 +16,8 @@
 2. Если subtype/hosting не указаны в args — раунд 1 `AskUserQuestion`:
    - **subtype** — 4 опции enum (`backend` / `frontend` / `datastore` /
      `infra`).
-   - **hosting** — 2 опции enum (`here` / `external`). Если выбран
+   - **hosting** — 2 опции enum (`here` / `external` — чужой хостинг; бэкенд, кабинет, сайт из своих репо —
+     `here`). Если выбран
      `external` — СТОП, объяснить: «у external нет service-doc, добавь
      строку в `stack § Service map` и выходи». Через `AskUserQuestion`:
      «Дописать строку в карту? / Уже есть? / Отказаться».
@@ -81,10 +82,10 @@
    - не выдумывать сервисы, которых в материале нет, «потому что обычно
      бывают».
 3. Через чат показать план: «Из материала вижу:
-   - 3 hosted-сервиса: `<name1>` (backend), `<name2>` (datastore-postgres),
-     `<name3>` (datastore-minio);
-   - 1 external: `<name4>` (frontend SPA);
-   - не уверен про `<name5>` — это сервис или модуль внутри backend?
+   - 4 hosted-сервиса: `<name1>` (backend), `<name2>` (datastore-postgres),
+     `<name3>` (datastore-minio), `<name4>` (frontend — кабинет `<org>/frontend`);
+   - 1 external: `<name5>` (SaaS — платёжный шлюз);
+   - не уверен про `<name6>` — это сервис или модуль внутри backend?
    Так?»
 4. Раунд `AskUserQuestion` — подтвердить план / попросить корректировку
    через Other.
@@ -94,7 +95,8 @@
    - создать `state/services/<name>.md` с открытым вопросом «извлечено
      из сырья — уточнить <что>».
 6. Для каждого external — только строка в карте + state-заметка для
-   cross-repo next-step (форки, источник образа).
+   cross-repo next-step (что завести на чужом хостинге); next-step образа сервис-репо (форк, первый тег)
+   несёт его service-doc.
 7. Через `AskUserQuestion` — выбрать, какой сервис углубить первой.
 8. Перейти в режим C на выбранном. Повторить для остальных.
 

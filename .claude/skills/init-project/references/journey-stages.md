@@ -24,7 +24,7 @@ surfaces) живёт в соседнем `<org>/strategy` и **читается*
    - `surface.md` — какие поверхности продукта (`web`/`api`/`admin`/…) —
      кандидаты на `frontend`/`backend`-строки карты сервисов; у `web` — род
      `web-kind`: `landing` и `site` — сервис `site` на корне (код `<org>/site`),
-     `app` — `<org>/frontend`.
+     `app` — сервис `frontend` на `app.${DOMAIN}` (код `<org>/frontend`); одна поверхность — один форк.
 3. Зафиксировать scope в state (`## Доменные решения` — короткой строкой).
 4. **Ничего не авторить** — продуктовые доки read-only отсюда.
 
@@ -72,8 +72,9 @@ surfaces) живёт в соседнем `<org>/strategy` и **читается*
 ### state на конец этапа
 
 - В `## Текущий этап` записать «3».
-- Если `Service map` содержит `hosting: external` — добавить в
-  `## Cross-repo next-steps` строки «форкнуть `<repo>` для `<name>`».
+- Строкам карты с образом сервис-репо (бэкенд, кабинет, сайт, бот — `hosting: here`) — в
+  `## Cross-repo next-steps` «форкнуть `<repo>` для `<name>`, его `/release`, первый тег — `make bump`»;
+  строкам `hosting: external` — что завести на чужом хостинге.
 - Слить cross-repo next-steps из stack-сессии (A-записи сабдоменов,
   `ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
 

@@ -22,8 +22,9 @@ Edge / Networks / Backup / Observability / Environments / Generates. По
 
 - `name` — слаг сервиса (`backend`, `db`, `storage`, `site`, `web`).
 - `subtype` — `backend` / `frontend` / `datastore` / `infra`.
-- `hosting` — `here` (контейнер в этом репо) / `external` (свой репо/CDN).
-- `repo / source` — откуда (`<org>/backend`, «postgres в этом репо», CDN).
+- `hosting` — `here` (контейнер в этом репо — и у кода в своём репо: бэкенд, кабинет, сайт, бот) / `external`
+  (чужой хостинг: SaaS, соседний проект).
+- `repo / source` — откуда (`<org>/backend`, «postgres в этом репо», SaaS-провайдер).
 - `назначение` — одна фраза.
 - `host` — **опционально, только при multi-host split**: на каком хосте живёт
   `hosting: here` строка (`HOST_ROLE`-роль `edge`/`db`/`storage`). Single-host
@@ -34,8 +35,8 @@ Edge / Networks / Backup / Observability / Environments / Generates. По
 `<org>/site`→site).
 Сверяется с продуктовыми surfaces из `<org>/strategy` (cross-repo):
 public-surface обычно = `frontend`/`backend`-строка — `web` рода `landing` или
-`site` даёт строку `site` (`<org>/site`, here), рода `app` — `<org>/frontend`;
-datastore/infra surface не имеют.
+`site` даёт строку `site` (`<org>/site`, here), рода `app` — строку `frontend` (`<org>/frontend`, here);
+одна поверхность — одна строка и свой форк; datastore/infra surface не имеют.
 
 **Опции опрашиваются как**:
 
@@ -77,9 +78,9 @@ datastore/infra surface не имеют.
 **Что фиксируем**:
 
 - Корневой `DOMAIN` (например, `acme.dev`).
-- Список сабдоменов: какой сервис → какой сабдомен (`backend → api.`,
-  `minio → minio.`, `minio-s3 → s3.`, сайт → корень и `www.` — 301 на корень;
-  без сайта корень держит заглушка `landing`).
+- Список сабдоменов: какой сервис → какой сабдомен (`backend → api.`, кабинет → `app.` — его `/api` ведёт на
+  бэкенд, исключение из сабдоменного канона, `minio → minio.`, `minio-s3 → s3.`, сайт → корень и `www.` — 301 на
+  корень; без сайта корень держит заглушка `landing`).
 - LE-сертификаты: `ACME_EMAIL` / `ACME_CASERVER` — значения живут в `.env`
   на VPS; в stack — указание «ACME next-step».
 - Wildcard или per-host: обычно per-host через HTTP-01 challenge.
@@ -95,12 +96,13 @@ datastore/infra surface не имеют.
 
 - Описывать сабдомены, которых нет в карте public-сервисов.
 - Хардкодить `ACME_EMAIL` в `stack.md` — это значение `.env` на VPS.
-- Класть два разных сервиса на один сабдомен.
+- Класть два разных сервиса на один сабдомен (кроме `/api` адреса кабинета — роутер на бэкенд, rule
+  `traefik-routing`).
 - Корневой `${DOMAIN}` не на сайте (а без сайта — не на заглушке `landing`).
 
 **Тест-критерий**:
 
-- ✅ «`DOMAIN=acme.dev`; `api.acme.dev` → backend, `minio.acme.dev` →
+- ✅ «`DOMAIN=acme.dev`; `api.acme.dev` → backend, `app.acme.dev` → кабинет (`/api` — бэкенд), `minio.acme.dev` →
   minio Console, `s3.acme.dev` → minio S3, корень и `www.acme.dev` → сайт;
   `ACME_CASERVER` — prod, `ACME_EMAIL` — next-step в `.env`».
 - ❌ «`DOMAIN` без указания сабдоменов» — public-сервисы есть, а
@@ -122,9 +124,11 @@ datastore/infra surface не имеют.
 
 - Traefik middleware на public-роутах (набор — `configs/traefik/dynamic/middlewares.yml.tpl`):
   - `crowdsec@file` (дефолт шаблона) — обязательный bouncer;
-  - `secure-headers@file` — на HTTP-роутах сервисов (backend, landing, site);
+  - `secure-headers@file` — на HTTP-роутах сервисов (backend, landing, site, frontend);
   - у сайта — свои цепочки: `compress`, форма с лимитом частоты и тела, `/_image`
     — 403, `www` → корень (rule `traefik-routing`, «Корневой домен и www»);
+  - у кабинета — `GET`/`HEAD` без `compress` (ассеты сжимает образ, CSP — образ) и `/api` его адреса на бэкенд
+    цепочкой API (rule `traefik-routing`, «Кабинет»);
   - ИИ-боты: allowlist сетей вендоров по `robots.txt` сайта (`ai-bots.sources`);
     поисковики — rDNS-постоверфлоу CrowdSec;
   - rate-limit (дефолт `rate-limit@file` или кастомный);
@@ -147,7 +151,7 @@ datastore/infra surface не имеют.
 **Тест-критерий**:
 
 - ✅ «`crowdsec@file` на всех public-роутах, `secure-headers@file` на
-  backend, landing и сайте; rate-limit дефолтный; цепочки сайта — шаблона».
+  backend, landing, сайте и кабинете; rate-limit дефолтный; цепочки сайта и кабинета — шаблона».
 - ✅ «`crowdsec@file` на всех public; для `api.` кастомный rate-limit
   (отдельный middleware в `configs/traefik/dynamic/`)».
 - ❌ «Public-роут без middleware».
@@ -168,9 +172,9 @@ datastore/infra surface не имеют.
 - Дефолтные `proxy` (наружу через traefik) / `backend-net` (internal).
 - Кастомные имена для conflict-free на shared VPS
   (`<project>-proxy` / `<project>-backend`).
-- Кто в какой сети — перечислить по subtype (`backend` → обе,
+- Кто в какой сети — перечислить по subtype (`backend` → обе, его шина `nats` и миграции → `backend-net`,
   `datastore postgres` → `backend-net`, `datastore minio` → обе для
-  Console, сайт → только `proxy`, инфра → `proxy`).
+  Console, сайт и кабинет → только `proxy`, инфра → `proxy`).
 - **Топология хостов** (single-host vs split): Postgres / MinIO co-located на
   одном VPS (дефолт) или вынесены на отдельные хосты (`HOST_ROLE` db/storage).
   При split docker service-name DNS между хостами не работает — backend
@@ -260,7 +264,7 @@ datastore/infra surface не имеют.
 
 **Что фиксируем**:
 
-- Метрики: none по дефолту (шаблон метрики не собирает) или свой сервис
+- Метрики: none по дефолту (шаблон метрики не собирает, бэкенд идёт с `OTEL_SDK_DISABLED=true`) или свой сервис
   метрик проекта (project-specific строка в карте).
 - Логи: local-only (`docker logs`; журнал доступа Traefik — файл
   `/var/log/traefik/access.log`, его читает CrowdSec) или свой стек проекта.
@@ -304,7 +308,8 @@ datastore/infra surface не имеют.
 
 - Список сред: Other (слаги проекта).
 - Домен на среду: Other (стратегия именования).
-- Профили на среду: multiSelect (`postgres`/`storage`/`backend`/`site`).
+- Профили на среду: multiSelect (`postgres`/`storage`/`backend`/`frontend`/`site`; опций у вопроса до четырёх —
+  редкий для проекта профиль идёт через Other).
 
 **Что НЕ**:
 

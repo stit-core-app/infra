@@ -17,8 +17,7 @@ A — Phase B (печать cross-repo next-steps).
 | backend | `backend` | `here` | `backend` |
 | site (репо `<org>/site`) | `frontend` | `here` | `site` |
 | frontend (репо `<org>/frontend`) | `frontend` | `here` | `frontend` |
-| frontend | `frontend` | `external` | — (cross-repo next-step) |
-| backend-external | `backend` | `external` | — (cross-repo next-step) |
+| сервис на чужом хостинге (SaaS, соседний проект) | любой | `external` | — (cross-repo next-step) |
 | `infra` | `infra` | `here` | обычно always-on (см. service-doc) |
 
 ### Шаги
@@ -36,7 +35,8 @@ A — Phase B (печать cross-repo next-steps).
    ```
    Дефолт записан в .env.example: COMPOSE_PROFILES=<набор>.
    В рантайме на VPS — выставь тот же набор в .env после bootstrap
-   (профиль включается после заполнения его секции секретов в .env).
+   (профиль включается после заполнения его секции секретов в .env;
+   backend, frontend и site — ещё первым тегом: make bump сразу после профиля).
    ```
 
 ### Anti-patterns
@@ -62,7 +62,7 @@ A — Phase B (печать cross-repo next-steps).
 | `minio.yml` | в карте есть `datastore` minio |
 | `backup.yml` | в карте есть `datastore` minio (storage профиль) |
 | `backend.yml`, `nats.yml` | в карте есть `backend` с `hosting: here` (шина событий идёт его профилем) |
-| `frontend.yml` | в карте есть кабинет `<org>/frontend` с `hosting: here`; при прунинге — и `compose/frontend.yml` в `ROLE_FILES[edge]` |
+| `frontend.yml` | в карте есть кабинет `<org>/frontend` с `hosting: here`; при прунинге — и `compose/frontend.yml` в `ROLE_FILES[edge]`; кабинет без `backend` в карте — открытый вопрос оператору: API кабинета — бэкенд стека |
 | `site.yml` | в карте есть сайт `<org>/site` с `hosting: here` |
 | `landing.yml` + `configs/landing/` | в карте **нет** сайта на корне; при сайте прунятся и строка `configs/landing/index.html` в `.gitignore`, и `compose/landing.yml` в `ROLE_FILES[edge]` |
 
@@ -212,9 +212,9 @@ Identity (`PROJECT_NAME`/`ENV`/`DOMAIN`), `ACME_*`,
 2. State'ы deep-dive скиллов (`state/services/*.md`,
    `state/stack.md` — секция `## Что копать дальше`).
 3. Анализ артефактов `de-template`-ом:
-   - в карте есть `hosting: external` → форкнуть соответствующий
-     `<org>/<repo>`;
-   - в карте есть `backend` → tag живёт в `.env` (`BACKEND_TAG`), деплой — `make bump`;
+   - в карте есть сервис с образом сервис-репо (бэкенд, кабинет, сайт, бот) → форкнуть
+     `<org>/<repo>`; tag живёт в `.env` (`<SVC>_TAG`), первый и следующие ставит `make bump`;
+   - в карте есть `hosting: external` → что завести на чужом хостинге;
    - в `services/*/Secrets` упоминаются переменные, не заполненные в
      `.env` на VPS → оператор дописывает их по `.env.example`;
    - в `stack/Domains` — сабдомены, нужны A-записи под LE-HTTP-01;
@@ -228,25 +228,30 @@ Identity (`PROJECT_NAME`/`ENV`/`DOMAIN`), `ACME_*`,
 ### 1. Сервисы из сиблинг-репо
 - [ ] Форкнуть `<org>/backend` из `go-backend-template` — дальше его
       ведёт агент в `../backend`; образ пушит его `/release`.
-- [ ] Форкнуть `<org>/frontend` (если есть external).
+- [ ] Форкнуть `<org>/frontend` из `spa-frontend-template` (кабинет в карте) — так же, агент в
+      `../frontend`; одна кабинетная поверхность — один форк.
 
 ### 2. Секреты профилей в .env на VPS (оператор дописывает по .env.example)
 - [ ] `POSTGRES_*` — для postgres профиля.
 - [ ] `MINIO_*` / `*_S3_*` / `RESTIC_*` / `BACKUP_AWS_*` — для
       storage профиля.
 - [ ] `JWT_SECRET` / `AUDIT_RETENTION_DAYS` — для backend профиля.
+- [ ] Секция `profile frontend` (`FRONTEND_SENTRY_DSN` — по желанию) — для frontend профиля.
 - [ ] Секция `profile site` (канал формы; на не-прод — замок) — для site
       профиля; первый релиз сайта — `docs/reference/ecosystem.md`.
 
 ### 3. DNS
 - [ ] LE-HTTP-01 A-записи для сабдоменов:
-      api.<DOMAIN>, minio.<DOMAIN>, s3.<DOMAIN>, www.<DOMAIN> (сайт).
+      api.<DOMAIN>, app.<DOMAIN> (кабинет), minio.<DOMAIN>, s3.<DOMAIN>, www.<DOMAIN> (сайт).
 
-### 4. Выставить tag backend в .env
+### 4. Первые теги сервис-репо — make bump сразу после профиля
 - [ ] После `/release` backend: `make bump SVC=backend TAG=<vX.Y.Z>`
-      (правит `BACKEND_TAG` в `.env` на VPS + force-recreate).
+      (правит `BACKEND_TAG` в `.env` на VPS, миграции нового тега, затем force-recreate).
+- [ ] После `/release` кабинета (бэкенд уже в стеке): профиль `frontend` и сразу
+      `make bump SVC=frontend TAG=<vX.Y.Z>`, затем `make accept SVC=frontend`.
 - [ ] После `/release` сайта: профиль `site` и сразу
       `make bump SVC=site TAG=<vX.Y.Z>`, затем `make accept SVC=site`.
+Порядок первого релиза кабинета и сайта на среде — `docs/reference/ecosystem.md § Handoff-блок релиза`.
 ```
 
 ### После печати

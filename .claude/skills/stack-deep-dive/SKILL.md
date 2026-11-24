@@ -187,7 +187,8 @@ stack согласуются с ним и с service-doc'ами:
   public-поверхность продукта (`surface.md` type `web`/`api`/`admin`)
   обычно соответствует `frontend`/`backend`-строке карты: `web` рода
   (`web-kind`) `landing` или `site` — строка `site` (`<org>/site`, корень
-  `${DOMAIN}`), рода `app` — `<org>/frontend`. datastore/infra
+  `${DOMAIN}`), рода `app` — строка `frontend` (`<org>/frontend`, `app.${DOMAIN}`, его `/api` — бэкенду).
+  Одна поверхность — одна строка и свой форк: следующая — свой сервис на своём сабдомене. datastore/infra
   surface не имеют. Рассинхрон (surface без сервиса или наоборот) — не
   ошибка, но повод уточнить через `AskUserQuestion`.
 - **Domains** ↔ public-сервисы (`Route` в service-doc упоминает

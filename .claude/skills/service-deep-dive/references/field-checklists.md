@@ -17,8 +17,8 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 
 **Что фиксируем**:
 
-- `hosting`: `here` (контейнер в этом репо) / `external` (свой репо/CDN —
-  service-doc НЕ заводим).
+- `hosting`: `here` (контейнер в этом репо — и у кода в своём репо: бэкенд, кабинет, сайт, бот) / `external`
+  (чужой хостинг: SaaS, соседний проект — service-doc НЕ заводим).
 - Какой `COMPOSE_PROFILES`-профиль активирует этот сервис:
   - `backend` → `backend`,
   - `datastore` postgres → `postgres`,
@@ -30,8 +30,8 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
   - следующая кабинетная поверхность — свой сервис, его заводит `/add-service` по образцу
     `compose/frontend.yml`,
   - `infra` → обычно always-on, не профильное.
-- Источник: для `backend` — внешний source-репо `<org>/backend`, но
-  контейнер `here`; для движков — публичный образ (postgres — official,
+- Источник: для бэкенда, кабинета и сайта — свой source-репо (`<org>/backend`, `<org>/frontend`, `<org>/site`),
+  но контейнер `here`; для движков — публичный образ (postgres — official,
   minio — `pgsty/silo`); для образа сервис-репо —
   `${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<name>` с тегом
   `${<NAME>_TAG}` из `.env`.
@@ -46,15 +46,17 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 
 - Не дублировать весь `COMPOSE_PROFILES` целиком — здесь только какой
   профиль активирует ЭТОТ сервис.
-- Не путать `here` с «образ собирается в этом репо» — backend хостится
-  here, но source-репо внешний (это разные оси).
+- Не путать `here` с «образ собирается в этом репо» — бэкенд, кабинет и сайт хостятся
+  here, а код у них — в своих репо (это разные оси).
 
 **Тест-критерий**:
 
 - ✅ «Сервис `here`, профиль `postgres`, образ движок `postgres:17.X`».
-- ✅ «Сервис `here`, профиль `backend`, образ `git.stit.tech/<org>/backend:<sha>`».
+- ✅ «Сервис `here`, профиль `backend`, образ `git.stit.tech/<org>/backend:v1.2.0`».
+- ✅ «Сервис `here`, профиль `frontend`, образ `git.stit.tech/<org>/frontend:v1.2.0` — кабинет на `app.${DOMAIN}`».
 - ✅ «Сервис `here`, профиль `site`, образ `git.stit.tech/<org>/site:v1.2.0` — сайт на корне».
 - ❌ «Сервис `external` с service-doc» (это рассинхрон, такого быть не должно).
+- ❌ «Кабинет или бэкенд — `external`, раз код в своём репо» — их образ выкатывает хаб: `here`.
 - ❌ «Дублирован полный набор `COMPOSE_PROFILES=postgres,storage,backend`».
 
 **Порядок копания**:
@@ -73,10 +75,11 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
   date-tag — не `:latest`). У образа сервис-репо тег живёт в `.env`
   (`<SVC>_TAG`, выкатка `make bump`), в compose — `${<SVC>_TAG}`.
 - `container_name` (обычно `<name>`, иногда суффикс).
-- `healthcheck`: команда или path. Для postgres — `pg_isready`, для
-  HTTP-API — `wget`/`curl` + `/health` (Go-сервисы на golibinfra: `/health`
-  liveness, `/ready` с probes), для сайта — `/healthz` (у контейнера и у сервиса
-  Traefik), для minio — `curl` по `/minio/health/ready`.
+- `healthcheck`: команда или path. Для postgres — `pg_isready`; для бэкенда на golibinfra — сам бинарь
+  `["CMD", "/app", "healthcheck"]` (образ distroless, без shell и `wget`; `/health` — liveness, `/ready` — с
+  пробами); для кабинета — HEALTHCHECK образа (`/healthz` по контракту), compose задаёт только частоту; для сайта —
+  `/healthz` (у контейнера и у сервиса Traefik); для minio — `curl` по `/minio/health/ready`; другому HTTP-сервису —
+  проба инструментом, который есть в его образе.
 - Сети: `proxy` (наружу — если public) и/или `backend-net` (internal).
 
 **Опции опрашиваются как**:
@@ -84,8 +87,8 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - Образ: Other (конкретный tag — архитектор называет).
 - `container_name`: 2 опции «дефолт == name» / «другой» (Other).
 - Сети: multiSelect (`proxy` / `backend-net` / «обе»).
-- Healthcheck: 3 опции «команда внутри контейнера» / «HTTP path через
-  wget/curl» / «нет (TBD)», далее Other для конкретики.
+- Healthcheck: 4 опции «команда в образе (бинарь, `pg_isready`)» / «HEALTHCHECK образа по его контракту» /
+  «HTTP path инструментом образа» / «нет (TBD)», далее Other для конкретики.
 
 **Что НЕ**:
 
@@ -100,12 +103,15 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 
 - ✅ «`image: postgres:17.4`, `container_name: db`, healthcheck
   `pg_isready -U postgres`, сеть `backend-net`».
-- ✅ «`image: git.stit.tech/acme/backend:abc1234`, healthcheck
-  `wget -qO- http://127.0.0.1:8080/health`, сети `proxy + backend-net`».
+- ✅ «`image: …/backend:${BACKEND_TAG}`, healthcheck `["CMD", "/app", "healthcheck"]`, init-контейнер
+  `backend-migrate` того же тега, сети `proxy + backend-net`».
+- ✅ «`image: …/frontend:${FRONTEND_TAG}`, проба — HEALTHCHECK образа, `read_only` + `tmpfs /tmp`,
+  `cap_drop: [ALL]`, `no-new-privileges`, сеть `proxy`».
 - ✅ «`image: …/site:${SITE_TAG}`, healthcheck `wget -qO- http://127.0.0.1:3000/healthz`,
   сеть `proxy` — данных стека сайту не нужно».
 - ❌ «`image: pgsty/silo:latest`» — pinned обязательно.
 - ❌ «public сервис без сети `proxy`».
+- ❌ «healthcheck бэкенда через `wget`» — в distroless-образе его нет, и контейнер не станет healthy.
 
 **Порядок копания**:
 
@@ -198,9 +204,13 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - ✅ «`_internal_` — backend-net only».
 - ✅ «public, корень `${DOMAIN}` и `www` (301 на корень, `noop@internal`), порт
   3000, роутеры `site`, `site-form`, `site-image`, `site-www` — сайт».
+- ✅ «public, `app.${DOMAIN}`, порт 8080, роутеры `frontend` (`GET`, `HEAD`) и `frontend-api` (`/api` адреса
+  кабинета → сервис `backend`) — кабинет; адрес — и в `HTTP_CORS_ORIGINS` бэкенда».
 - ❌ «`api.example.com` без middleware» — публичная поверхность без
   щита.
 - ❌ «`${DOMAIN}` для backend» — корень занимает сайт.
+- ❌ «path-маршрут на другой сервис» — кроме `/api` кабинета (rule `traefik-routing`) сервис живёт на своём
+  сабдомене.
 
 **Порядок копания**:
 
@@ -220,8 +230,9 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - `compose/<name>.yml` — keep (при `hosting: here`).
 - Секция переменных сервиса в `.env.example` — keep (если секреты).
 - traefik labels или dynamic route (если public).
-- Для `hosting: external` — cross-repo next-step («форкни `<repo>`,
-  выставь tag в `.env` через `make bump SVC=<svc> TAG=…`»).
+- Для образа сервис-репо — cross-repo next-step: форк `<org>/<repo>`, его `/release`, здесь первый тег
+  `make bump SVC=<name> TAG=…`. Строки `hosting: external` service-doc не имеют — их next-step несёт
+  `stack § Generates`.
 
 **Опции опрашиваются как** — обычно Other (имена переменных/файлов —
 архитектор называет по реальным файлам), enum только для да/нет «нужен
@@ -242,8 +253,8 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - ✅ «`COMPOSE_PROFILES += site`; `compose/site.yml` keep, `compose/landing.yml`
   с `configs/landing/` — pruned; секция `profile site` в `.env.example` keep;
   DNS `www.<DOMAIN>`».
-- ✅ «external; cross-repo next-step: форкни `<org>/frontend`,
-  деплой на CDN».
+- ✅ «`COMPOSE_PROFILES += frontend`; `compose/frontend.yml` keep; секция `profile frontend` в `.env.example`
+  keep; DNS `app.<DOMAIN>`; next-step — форк `<org>/frontend`, первый тег `make bump SVC=frontend`».
 - ❌ «`Generates` пуст».
 - ❌ «`COMPOSE_PROFILES=postgres,storage,backend`» — целый набор не отсюда.
 
@@ -253,7 +264,7 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 2. Compose-фрагмент keep?
 3. Секция переменных в `.env.example` keep (если есть Secrets)?
 4. Traefik labels / dynamic route (если public)?
-5. Для external — cross-repo next-step текстом.
+5. Для образа сервис-репо — cross-repo next-step текстом.
 
 ---
 

@@ -149,7 +149,7 @@ blocked-by: —
   - Подтверждено: `make check` → `compose syntax PASS (образцовый env, профили: backend,frontend,postgres,site,
     storage)`, `image pins PASS`, `✓ check clean`; `M/exclusive.sh P/mutate.sh s2` в свежем worktree — 7 поломок
     (среди них `:latest`, образ без тега, тег без версии `nats:alpine`, `$VAR` без декларации), пойманы все
-- [ ] **AC8** — Канон и обвязка хаба — про кабинет и бэкенд правдой: `docs/reference/ecosystem.md` (контракт API —
+- [x] **AC8** — Канон и обвязка хаба — про кабинет и бэкенд правдой: `docs/reference/ecosystem.md` (контракт API —
   `openapi.json` на теге бэкенда, потребители держат копию с локом; блок handoff с адресатом «потребители API» — фаза
   во `frontend/` и `mobile/` до выкатки ломающего бэкенда и порядок выкатки; кабинет из коробки и его первый релиз на
   среде; строка `<org>/frontend` по контракту strategy; одна поверхность — один форк), правило сабдоменов с названным
@@ -159,6 +159,9 @@ blocked-by: —
   `/add-service`», «SPA — external на CDN», «NATS вне шаблона», `OIDC_*`, healthcheck бэкенда через `wget`.
   Проверка: grep-список `P/coverage.md § Проза` → «должно быть» найдено, «не должно быть» пусто; чтение
   валидатором; `make check` → `frontmatter PASS`
+  - Подтверждено: `P/prose.py` — строки S4–S10 и по всему дереву (`OIDC_`, `NATS вне`, `CDN`, `wget` пробы бэкенда)
+    ✓ 177, ✗ 0; `make check` → `frontmatter PASS (18)`, `✓ check clean`; файлы шагов прочитаны автором, независимое
+    чтение — валидатор этапа A2
 - [ ] **AC9** — Критерий фазы программы — «`make check` зелёный; стенд шаблона проходит вход»: настоящие образы
   кабинета (`main` SPA после P5) и бэкенд-шаблона разворачиваются на свежем стенде по канону хаба; в браузере проходят
   вход, обновление сессии, выход с очисткой и раздел «Пользователи»; `make status` — без `ATTENTION`,
@@ -262,13 +265,20 @@ blocked-by: —
     миграцией приложения и кита; `docs/project/` — `here` и у кода в своём репо, `external` — чужой хостинг, одна
     поверхность — один форк, кабинет и бэкенд в шаблонах; бэклог `cabinet-surfaces-gate`. `P/prose.py S9` → ✓ 33,
     ✗ 0; `make check` → `frontmatter PASS`, `✓ check clean`
-- [ ] **S10** — Скиллы хаба знают кабинет («Соседям» security — заготовка `/health`, harness — вводные `/add-service`):
+- [x] **S10** — Скиллы хаба знают кабинет («Соседям» security — заготовка `/health`, harness — вводные `/add-service`):
   `add-service` (кабинет из коробки, вариант «следующая кабинетная поверхность», проверка здоровья — по контракту
   образа), `stack-deep-dive` (канон сабдоменов с исключением, сети, профили), `service-deep-dive`, `init-project`,
   `de-template` (профиль `frontend`, прунинг, next-steps), `bootstrap-vps`, `smartdev` и `triage` (блок
   `-- frontend --`); гейт этапа A2
   - Проверка: grep-список § Проза по `.claude/skills/` → ✗ 0; `make check` → `frontmatter PASS`, зелёный; регресс
     `P/stage-a1.sh` → ✗ 0 · Закрывает: AC8 · Зависит от: S9
+  - Сделано: `add-service` — вводные из контракта сервис-репо, проба по контракту образа вместо `wget /health`,
+    вариант «следующая кабинетная поверхность»; `stack-deep-dive`, `service-deep-dive` — `here` и у кода в своём репо,
+    `app` с исключением `/api`, проба бэкенда — бинарь, кабинета — HEALTHCHECK образа; `init-project`, `de-template`,
+    `bootstrap-vps` — сервис `frontend`, первый тег `make bump`, DNS `app`; `smartdev`, `triage`, `dr-restore` — блок
+    `-- frontend --`, сбои кабинета и бэкенда. Гейт этапа: `P/prose.py` — весь список ✓ 177, ✗ 0; `make check` →
+    `frontmatter PASS`, `✓ check clean`; `P/stage-a1.sh` на `8fd462d` с деревом шага — s3–s6 ✓ 32/50/58/40, поломки
+    s2, s3, s5 — ✗ 0
 
 ### Этап B — сквозной стенд (после фазы P5 SPA)
 - [ ] **S11** — Контракт образа кабинета сверён: `compose/frontend.yml`, смок, приёмка и канон — против
@@ -360,6 +370,8 @@ blocked-by: —
 - `hosting: external` — сервис на чужом хостинге; код в своём репо (бэкенд, кабинет, сайт, бот) — `here`: его образ
   выкатывает хаб. Вторую кабинетную поверхность гейт, смок и приёмка не сверяют — правило это называет, машина —
   бэклог `cabinet-surfaces-gate` с триггером.
+- Заготовка пробы в `/add-service` — команда из контракта образа, а не `wget …/health`: у distroless-бэкенда `wget`
+  нет, а статика кабинета на любой путь отвечает 200 запасной страницей — такая проба врёт в обе стороны.
 
 ## Handoff
 - SPA (`harden-runtime`, P7): ожидания хаба к образу кабинета — `P/coverage.md § Образ кабинета`; в `deployment.md`
@@ -380,7 +392,7 @@ blocked-by: —
 
 ## Где мы сейчас
 План принят дирижёром 24.11. Этап A1 (S1–S6) принят: перепроверка валидатора на `98a0079` — PASS
-(`M/validation-add-frontend-service-A1.md`). Этап A2: S7 — канон экосистемы про кабинет, контракт API и блок для его
-потребителей; S8 — документы хаба; S9 — правила и `docs/project/`. Дальше — S10: скиллы хаба (`add-service`,
-`stack-deep-dive`, `service-deep-dive`, `init-project`, `de-template`, `bootstrap-vps`, `smartdev`, `triage`) и гейт
-этапа A2 — `P/prose.py` по всему списку и регресс `P/stage-a1.sh`.
+(`M/validation-add-frontend-service-A1.md`). Этап A2 (S7–S10) сделан: канон экосистемы про кабинет, контракт API и
+блок для его потребителей, документы хаба, правила и `docs/project/`, скиллы; AC8 подтверждён, гейт этапа — `P/prose.py`
+по всему списку и регресс `P/stage-a1.sh` — ✗ 0. Дальше — независимая проверка этапа A2 валидатором; этап B (S11) —
+после фазы P5 SPA.

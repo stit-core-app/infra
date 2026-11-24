@@ -115,7 +115,8 @@ ls -la .git/hooks/commit-msg .git/hooks/pre-commit 2>/dev/null
   пути — `docs/reference/ecosystem.md`; дефолт `../strategy`). Зафиксировать в
   state scope: проблема продукта, какие поверхности (surfaces) и части он
   имеет — это вход для карты сервисов на этапе 2 (род `web-kind` веб-поверхности:
-  `landing` и `site` — сервис `site`, `app` — `<org>/frontend`).
+  `landing` и `site` — сервис `site`, `app` — сервис `frontend`, код `<org>/frontend`; одна поверхность — один
+  форк).
 - Sibling-репо `<org>/strategy` нет или продукт в нём не спроектирован →
   **не блокировать**: записать next-step «склонируй `<org>/strategy` рядом /
   спроектируй продукт там (`/entrypoint`)» и вести стек по тому, что назовёт
@@ -165,7 +166,8 @@ ls -la .git/hooks/commit-msg .git/hooks/pre-commit 2>/dev/null
 - Сообщить оператору: онбординг закрыт.
 - Перечислить накопленные cross-repo next-steps (из state):
   - склонировать/заполнить `<org>/strategy` (продуктовый слой), если не сделан;
-  - форки сервис-репо (`hosting: external` из карты и сервисы с образом сервис-репо);
+  - форки сервис-репо (сервисы с образом сервис-репо) и первые теги — `make bump` после профиля: бэкенд раньше
+    кабинета (порядок — `docs/reference/ecosystem.md`); что завести для `hosting: external`;
   - секреты активных профилей в `.env` на VPS (оператор дописывает по `.env.example`);
   - сабдомены под LE-DNS.
 - Работу в сиблингах (инициализация форков, фичи до первого `/release`)

@@ -26,8 +26,8 @@ ref: docs/project/services/backend.md
 - Backup-расписание для backend-volume — нужен ли вообще? (**blocker**)
 
 ## Доменные решения
-- Healthcheck = `/health`, не `/`, потому что корневой роут отдаёт
-  ландинг через CDN; `/health` явно отвечает backend-инстанс.
+- Healthcheck — сам бинарь (`["CMD", "/app", "healthcheck"]`), а не `wget`: образ distroless, инструментов
+  в нём нет; бинарь проверяет `/health` своего процесса.
 
 ## Что копать дальше
 - Заполнить `JWT_SECRET` в `.env` на VPS по `.env.example`.

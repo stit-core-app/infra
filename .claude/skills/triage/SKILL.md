@@ -10,7 +10,7 @@ description: Red-арм cockpit'а — структурированный раз
 
 **Red-арм cockpit'а:** `smartdev` переключает сюда, когда `make status` дал
 `== Critical ==` ≠ none (upstream-drift) или ATTENTION в `== Server ==` (unhealthy / exited /
-restart-loop / host-pressure / edge / сайт), либо задача = «сломалось». Багфикс ведётся здесь, а не через
+restart-loop / host-pressure / edge / кабинет / сайт), либо задача = «сломалось». Багфикс ведётся здесь, а не через
 `plan`: у фикса своя короткая RED→GREEN петля, план её только замедляет. Исключение —
 research-spike, когда причина неясна после ≥2 попыток.
 
@@ -18,7 +18,8 @@ research-spike, когда причина неясна после ≥2 попы�
 
 - `make status` / `make ps` → unhealthy / restarting / exited
 - `make ship`/`make deploy` упал
-- сервис стартует с пустыми секретами; cert не выписывается; landing/сайт не открывается; `make accept SVC=site` красный
+- сервис стартует с пустыми секретами; cert не выписывается; landing/сайт/кабинет не открывается; `make accept SVC=site`
+  или `make accept SVC=frontend` красный
 - Юзер кидает лог / трейс / «почему X не работает»
 
 ## Когда не применять
@@ -38,6 +39,8 @@ research-spike, когда причина неясна после ≥2 попы�
 | **deploy.sh fail** | `make ship`/`make deploy` non-zero | где упал: `git pull --ff-only` (drift) / render-configs / compose `--wait` timeout |
 | **pull образа** | `compose up` / `make bump` падает на pull (`manifest unknown`, `unauthorized`) | тег есть в registry? VPS залогинен в `REGISTRY_HOST`? путь `${REGISTRY_HOST}/${PROJECT_NAME}/<svc>` совпадает с тем, куда пушит `/release` сервис-репо? |
 | **edge / сайт** | `ATTENTION` блоков `-- edge --`, `-- site --`; ✗ `make accept SVC=site`; боты получают 429 | `docs/reference/runbook.md`: таблицы `ATTENTION` и приёмки ведут в раздел сбоя |
+| **кабинет** | `ATTENTION` блока `-- frontend --`; ✗ `make accept SVC=frontend`; обновление сессии и выход — 403 `ORIGIN_NOT_ALLOWED` | runbook: таблица `ATTENTION`, «Приёмка кабинета», «Кабинет не поднимается…»; `/api` не бэкенд — «Backend в restart-loop» |
+| **бэкенд не стартует** | `backend` в restart-loop, `backend-migrate` — `exited (1)` | runbook: «Backend в restart-loop» (`"msg":"start failed"` в логе), «Выкатка бэкенда: миграции и откат» |
 | **on-server drift** | оператор правил на хосте, следующий deploy затрёт | backport в git **в тот же день** |
 
 ## Шаги
