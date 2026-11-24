@@ -78,22 +78,39 @@ else
   [ "$envf" = .env ] || rm -f "$envf"
 fi
 
-# 2. Образы закреплены: у image — тег версии или digest, не :latest и не пусто. Тег образа
-#    сервис-репо — ${<SVC>_TAG} из .env; значение :latest в самом .env проверка не видит.
+# 2. Образы закреплены: у image — digest или тег с версией (в теге есть цифра). :latest, образ
+#    без тега и плавающий тег без версии (alpine, stable-alpine) отдают под тем же именем
+#    другой образ. Вне проверки — тег сервис-репо ${<SVC>_TAG} из .env (его значение проверка
+#    не видит) и образ, который сервис собирает сам (build:).
 pin_bad=()
 while IFS= read -r line; do
   [ -n "$line" ] && pin_bad+=("$line")
 done < <(awk '
-  /^[ \t]*image:/ {
-    ref = $2; gsub(/["\047]/, "", ref)
-    if (ref ~ /@sha256:[0-9a-f]+$/) next
-    n = split(ref, part, "/"); last = part[n]; tag = ""
-    if (index(last, ":")) { tag = last; sub(/^[^:]*:/, "", tag) }
-    if (tag == "") print FILENAME ": " ref " — образ без версии"
-    else if (tag == "latest") print FILENAME ": " ref " — :latest"
+  FNR == 1 { insvc = 0; si = -1; svc = "" }
+  /^[ \t]*(#|$)/ { next }
+  {
+    match($0, /^[ \t]*/); i = RLENGTH
+    if (i == 0) { insvc = ($0 ~ /^services:/); si = -1; svc = "@" FNR; next }
+    if (insvc && si < 0) si = i
+    if (insvc && i == si) { svc = $0; sub(/^[ \t]+/, "", svc); sub(/[ \t]*:.*$/, "", svc); next }
+    id = FILENAME SUBSEP svc
+    if ($1 == "build:") built[id] = 1
+    if ($1 == "image:") { ref = $2; gsub(/["\047]/, "", ref); img[id] = ref }
+  }
+  END {
+    for (id in img) {
+      split(id, k, SUBSEP); ref = img[id]
+      if (ref ~ /@sha256:[0-9a-f]+$/ || (id in built)) continue
+      n = split(ref, part, "/"); last = part[n]; tag = ""
+      if (index(last, ":")) { tag = last; sub(/^[^:]*:/, "", tag) }
+      if (tag ~ /\$\{/) continue
+      if (tag == "") print k[1] ": " ref " — образ без тега"
+      else if (tag == "latest") print k[1] ": " ref " — :latest"
+      else if (tag !~ /[0-9]/) print k[1] ": " ref " — тег без версии"
+    }
   }' docker-compose.yml compose/*.yml | sort)
 if [ ${#pin_bad[@]} -eq 0 ]; then
-  rec "image pins" PASS "" "OK — у каждого image тег версии или digest"
+  rec "image pins" PASS "" "OK — у каждого image digest или тег с версией; тег из .env и образ своей сборки не проверяются"
 else
   detail=$(printf '%s\n' "${pin_bad[@]}")
   rec "image pins" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"

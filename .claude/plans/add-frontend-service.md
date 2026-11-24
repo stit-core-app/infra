@@ -146,8 +146,9 @@ blocked-by: —
   профилях на образцовом env из `.env.example` и отказывает на зависимости от неизвестного сервиса, `${VAR}` без
   декларации и образе без закреплённой версии. Проверка: в свежем worktree `make check` → `compose syntax PASS`,
   `✓ check clean`; три поломки по одной → `FAIL` с именем проверки
-  - Подтверждено: `make check` → `compose syntax PASS (образцовый env, профили: backend,postgres,site,storage)`,
-    `image pins PASS`, `✓ check clean`; `M/exclusive.sh P/mutate.sh s2` в свежем worktree — 5 поломок, пойманы все
+  - Подтверждено: `make check` → `compose syntax PASS (образцовый env, профили: backend,frontend,postgres,site,
+    storage)`, `image pins PASS`, `✓ check clean`; `M/exclusive.sh P/mutate.sh s2` в свежем worktree — 6 поломок
+    (среди них `:latest`, образ без тега, тег без версии `nats:alpine`), пойманы все
 - [ ] **AC8** — Канон и обвязка хаба — про кабинет и бэкенд правдой: `docs/reference/ecosystem.md` (контракт API —
   `openapi.json` на теге бэкенда, потребители держат копию с локом; блок handoff с адресатом «потребители API» — фаза
   во `frontend/` и `mobile/` до выкатки ломающего бэкенда и порядок выкатки; кабинет из коробки и его первый релиз на
@@ -182,8 +183,9 @@ blocked-by: —
   - Проверка: в worktree `make check` → `compose syntax PASS`; поломки (зависимость от неизвестного сервиса, `${VAR}`
     без декларации, `:latest`) → `FAIL` каждая · Закрывает: AC7 · Зависит от: —
   - Сделано: `scripts/tools/validate.sh` — без `.env` модель стека собирается на образцовом env при всех профилях,
-    новая проверка `image pins` (`:latest` и образ без версии); поломки `P/mutations/s2.txt` — 5 из 5:
-    `compose syntax` ×2, `.env coverage`, `image pins` ×2; пункт бэклога `validate-latest` удалён
+    новая проверка `image pins` (у образа digest или тег с цифрой версии; тег из `.env` и образ своей сборки —
+    вне проверки); поломки `P/mutations/s2.txt` — 6 из 6: `compose syntax` ×2, `.env coverage`, `image pins` ×3
+    (`:latest`, без тега, `nats:alpine`); пункт бэклога `validate-latest` удалён
 - [x] **S3** — Бэкенд по контракту бэкенд-шаблона («Соседям» backend п. 3, security — `HTTP_CORS_ORIGINS`):
   `compose/backend.yml` — проверка здоровья бинарём, env (в том числе адрес кабинета для `Origin`), init-контейнер
   `backend-migrate`, срок остановки; `compose/nats.yml` — JetStream в сети `backend-net`; секция `profile backend` в
@@ -341,5 +343,5 @@ blocked-by: —
 ## Где мы сейчас
 План принят дирижёром 24.11. Этап A1 (S1–S6) сделан; валидатор — FAIL (`M/validation-add-frontend-service-A1.md`),
 фиксы идут коммитами `fix(...)`: runbook — откат релиза с миграцией кита только выкаткой вперёд, Docker Engine
-старше 25 — у сайта и кабинета (runbook, `make doctor`); остаётся `image pins` на теге без версии. Дальше —
+старше 25 — у сайта и кабинета (runbook, `make doctor`), `image pins` отказывает и на теге без версии. Дальше —
 перепроверка валидатора, затем этап A2, шаг S7: канон экосистемы `docs/reference/ecosystem.md`.
