@@ -22,7 +22,7 @@ paths:
 | SHIP | `ship MSG="…"` / `deploy` / `render` | commit+check+push+(main)ssh-deploy / server-side / envsubst для `.tpl` |
 | OPS | `ps` / `logs SVC=` / `restart SVC=` / `recreate SVC=` / `build SVC=` | статус / логи / рестарт / пересоздать (подхват нового значения `.env` или тега) / сборка образа сервиса (на VPS) |
 | | `bump SVC= TAG=` | бамп image-тега: `<SVC>_TAG` в `.env` на VPS, миграции init-контейнером `<svc>-migrate` нового тега, force-recreate с зависимостями, ждёт healthy; отказ — возврат на прежний тег; `site` — и allowlist ботов (недостающие списки и те, что старше шести дней). Теги — строго через `.env` |
-| | `migrate SVC= CMD=` | миграции init-контейнером `<svc>-migrate` разовым запуском: `CMD` — `version`, `up` или `down`, `TAG=` — образ другого релиза; откат релиза с миграцией — `down`, затем `bump` на прежний тег |
+| | `migrate SVC= CMD=` | миграции init-контейнером `<svc>-migrate` разовым запуском: `CMD` — `version`, `up` или `down`, `TAG=` — образ другого релиза; откат релиза с миграцией приложения — `down`, затем `bump` на прежний тег, с миграцией кита — только выкаткой вперёд |
 | | `backup` / `restore-pg SNAPSHOT=` | one-shot backup / restore postgres из restic |
 | | `allowlist` | allowlist ботов в CrowdSec: сети вендоров по `configs/crowdsec/ai-bots.sources` и `robots.txt` сайта |
 | | `accept SVC=site` / `accept SVC=frontend` | приёмка после деплоя машиной: сайта — по контракту сайта `infra-handoff.md` § Edge и § Боты (профиль среды — у контейнера), кабинета — по контракту его образа и канону хаба (запуск, адрес, заголовки, один origin); код 0 — зелёная |

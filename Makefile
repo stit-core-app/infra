@@ -133,8 +133,8 @@ bump: ## бамп image-тега через .env (<SVC>_TAG): миграции <
 
 # Миграции сервиса — его init-контейнер <svc>-migrate разовым запуском: CMD — команда образа
 # (у бэкенда — up, down и version), образ — тега <SVC>_TAG из .env, TAG= — другого релиза.
-# Откат релиза с миграцией — down образом откатываемого релиза, затем make bump на прежний
-# тег (docs/reference/runbook.md).
+# Откат релиза с миграцией приложения — down образом откатываемого релиза, затем make bump на
+# прежний тег; с миграцией кита — только выкаткой вперёд (docs/reference/runbook.md).
 migrate: ## миграции init-контейнером <svc>-migrate разовым запуском: make migrate SVC=backend CMD=version|down|up [TAG=v1.2.3]
 	@if [ -z "$(SVC)" ] || [ -z "$(CMD)" ]; then echo 'usage: make migrate SVC=<name> CMD=<up|down|version> [TAG=<tag>]'; exit 2; fi
 	@if [ -f .env ]; then \

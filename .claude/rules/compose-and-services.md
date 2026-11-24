@@ -1,6 +1,6 @@
 ---
 name: compose-and-services
-description: Инварианты compose-фрагментов — один сервис = один файл compose/<svc>.yml, pinned image (не :latest), обязательные restart/healthcheck/container_name/явные networks, секреты через ${VAR}-интерполяцию environment из .env (декларация в .env.example), environment фиксируется при CREATE (recreate на ротацию), internal-сеть + ports несовместимы, Node-сервис с рендером (сайт) — без read_only, с init и stop_grace_period. Грузится при правке compose/ или docker-compose.yml.
+description: Инварианты compose-фрагментов — один сервис = один файл compose/<svc>.yml, pinned image (не :latest), обязательные restart/healthcheck/container_name/явные networks, секреты через ${VAR}-интерполяцию environment из .env (декларация в .env.example), environment фиксируется при CREATE (recreate на ротацию), internal-сеть + ports несовместимы, статика без root (кабинет) — read_only, tmpfs, без capabilities и новых привилегий, Node-сервис с рендером (сайт) — без read_only, с init и stop_grace_period, init-контейнер миграций — до сервиса, бамп — с зависимостями. Грузится при правке compose/ или docker-compose.yml.
 paths:
   - "compose/*.yml"
   - "docker-compose.yml"
@@ -27,8 +27,9 @@ paths:
 
 - `image` с **закреплённой версией** (никаких `:latest`).
 - `container_name` совпадает с ключом сервиса.
-- `restart: unless-stopped`.
-- `healthcheck` (CMD на сам контейнер).
+- `restart: unless-stopped` (у init-контейнера — `"no"`, раздел ниже).
+- `healthcheck` (CMD на сам контейнер) — или HEALTHCHECK образа, когда его обещает контракт образа: тогда compose
+  задаёт только частоту (раздел «Статика без root»). У init-контейнера пробы нет.
 - `networks` — явный список.
 - При наличии `volumes:` — секция `volumes:` в корне файла с named volume.
 
@@ -37,6 +38,29 @@ paths:
 - `read_only: true` + `tmpfs: ["/tmp"]` для всего что не пишет в `/data`.
 - `depends_on` с `condition: service_healthy`.
 - `healthcheck.start_interval` — частая проба на старте (трафик в контейнер Traefik пускает после первой удачной). Ключу нужен Docker Engine ≥ 25: на старом движке compose не создаёт контейнер, а плагин compose до v2.20.2 не разбирает сам файл — тогда падает любой верб. Версию называет `make doctor` (`docker engine`).
+
+## Статика без root
+
+Образец — `compose/frontend.yml`: кабинет, nginx без root, по контракту образа (`docs/reference/deployment.md` в
+`<org>/frontend`).
+
+- Корень только для чтения: `read_only: true` и `tmpfs: [/tmp]` — образ пишет только в `/tmp`.
+- Без привилегий: `cap_drop: [ALL]` и `security_opt: [no-new-privileges:true]`; процесс образа — не root.
+- Проба — HEALTHCHECK образа (`GET /healthz`), compose задаёт только частоту (`start_interval` — на старте): контракт
+  обещает пробу, а не инструмент для неё в образе.
+- Env — только ключи контракта образа; значение вне формата останавливает контейнер до первого ответа, и
+  `make bump` возвращает прежний тег.
+- Свойства запуска — свойства запущенного контейнера: статика `make validate` их не видит, их держит
+  `make accept SVC=frontend`.
+
+## Init-контейнер миграций
+
+Образец — `backend-migrate` в `compose/backend.yml`: образ `<репо>-migrate` релиза сервиса, тег — тот же `<SVC>_TAG`.
+
+- `restart: "no"`, без healthcheck; сервис ждёт его `depends_on: … condition: service_completed_successfully` — и
+  `make deploy` ведёт миграции сам. Смок не считает упавшим init-контейнер, вышедший с кодом 0.
+- Имя — `<svc>-migrate`: по нему `make bump` находит init-контейнер и гоняет его нового тега разовым запуском до
+  пересоздания сервиса, а `make migrate SVC=<svc> CMD=…` — разовые команды миграций.
 
 ## Node-сервисы с рендером
 
@@ -138,4 +162,4 @@ Backup-контейнер (`containers/backup/`) бэкапит **только**
 Image-тег меняется только с явного OK юзера: бамп — это выкатка новой версии в среду.
 
 - **Инфра-образы** (traefik/postgres/minio/...) закреплены литеральной версией в `compose/<svc>.yml`. Bump = отдельный коммит `chore(<svc>): bump <name> to <version>` с release-notes в теле.
-- **Образы сервис-репо** (backend, frontend, site, бот) тянутся как `${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<svc>:${<SVC>_TAG}` — тег живёт **строго в `.env`** на VPS. Bump = `make bump SVC=<svc> TAG=<tag>` (правит `.env`, гоняет init-контейнер миграций `<svc>-migrate` нового тега, затем force-recreate с зависимостями; compose сам пуллит отсутствующий образ; ждёт healthy). Отказ init-контейнера сервис не трогает; образ не найден или не стал healthy — верб сам возвращает прежний тег в `.env`, поднимает сервис на нём и выходит с ошибкой. Rollback — тот же верб со старым тегом, релиз с миграцией — после `make migrate SVC=<svc> CMD=down` (`docs/reference/runbook.md`). Контракт с сервис-репо — `docs/reference/ecosystem.md`.
+- **Образы сервис-репо** (backend, frontend, site, бот) тянутся как `${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<svc>:${<SVC>_TAG}` — тег живёт **строго в `.env`** на VPS. Bump = `make bump SVC=<svc> TAG=<tag>` (правит `.env`, гоняет init-контейнер миграций `<svc>-migrate` нового тега, затем force-recreate с зависимостями — недостающие поднимаются; compose сам пуллит отсутствующий образ; ждёт healthy). Отказ init-контейнера сервис не трогает; образ не найден или не стал healthy — верб сам возвращает прежний тег в `.env`, поднимает сервис на нём без зависимостей и выходит с ошибкой. Rollback — тот же верб со старым тегом; релиз с миграцией приложения — после `make migrate SVC=<svc> CMD=down`, с миграцией кита — только выкаткой вперёд (`docs/reference/runbook.md`). Контракт с сервис-репо — `docs/reference/ecosystem.md`.

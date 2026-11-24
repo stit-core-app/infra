@@ -31,7 +31,8 @@ docs/project/
 | `service` | `services/<name>.md` | один **hosted** сервис: хостинг, идентичность, секреты, роут |
 
 `stack § Service map` — авторитетный перечень всех частей продукта на стороне инфры. Сервис с
-`hosting: here` крутится контейнером в ЭТОМ репо и получает свой `services/<name>.md`. Внешние
+`hosting: here` крутится контейнером в ЭТОМ репо и получает свой `services/<name>.md` — и тогда, когда
+его код живёт в своём репо: бэкенд, кабинет и сайт — `here`, их образы выкатывает хаб. Внешние
 части (сервис на чужом хостинге — SaaS, соседний проект) перечислены в карте как контекст —
 **без** service-doc; `de-template` печатает по ним cross-repo next-steps.
 
@@ -50,7 +51,7 @@ status: draft            # draft → stable (через валидатор)
 id: project.<name>       # == project.<basename без .md>
 kind: service
 subtype: backend         # backend | frontend | datastore | infra
-hosting: here            # here (контейнер в этом репо) | external (свой репо/CDN)
+hosting: here            # here (контейнер в этом репо) | external (чужой хостинг: SaaS, соседний проект)
 name: <name>             # == basename файла без .md
 status: draft
 ```
@@ -80,12 +81,14 @@ status: draft
 | `backend` (`hosting: here`) | `backend` | `compose/backend.yml` + `compose/nats.yml` (шина событий) |
 | `frontend` — индексируемый сайт (`hosting: here`, репо `<org>/site`) | `site` | `compose/site.yml` на корне `${DOMAIN}`; заглушка `compose/landing.yml` с `configs/landing/` прунится |
 | `frontend` — кабинет, SPA за логином (`hosting: here`, репо `<org>/frontend`) | `frontend` | `compose/frontend.yml` на `app.${DOMAIN}`, `/api` его адреса — бэкенду |
-| `frontend`/`backend` (`hosting: external`) | — | cross-repo next-step |
+| сервис на чужом хостинге (`hosting: external`) | — | cross-repo next-step |
 
 Сайт от SPA строка карты отличает репо: `<org>/site` — поверхность strategy рода `landing` или `site`,
-`<org>/frontend` — рода `app`. Always-on edge (`traefik`/`crowdsec`; заглушка `landing` — пока корень не занят
-сайтом) — фиксированный фундамент шаблона, не описывается service-doc'ами. `stack § Generates` несёт только
-cross-cutting: traefik dynamic routes, `DOMAIN`, ACME next-step (`ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
+`<org>/frontend` — рода `app`. Одна поверхность — один форк и одна строка карты: следующая поверхность — свой
+сервис, его заводит `/add-service` по образцу `compose/site.yml` или `compose/frontend.yml`. Always-on edge
+(`traefik`/`crowdsec`; заглушка `landing` — пока корень не занят сайтом) — фиксированный фундамент шаблона, не
+описывается service-doc'ами. `stack § Generates` несёт только cross-cutting: traefik dynamic routes, `DOMAIN`, ACME
+next-step (`ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
 
 ## Cross-repo: продуктовый контекст
 
@@ -120,8 +123,10 @@ cross-cutting: traefik dynamic routes, `DOMAIN`, ACME next-step (`ACME_EMAIL`/`A
 
 ## Anti-patterns
 
-- ❌ Заводить `services/<name>.md` для внешнего frontend/backend-кода (`hosting: external`) — он
+- ❌ Заводить `services/<name>.md` для сервиса на чужом хостинге (`hosting: external`) — он
   только в `stack § Service map`. service-doc — для **hosted** контейнеров этого VPS.
+- ❌ Ставить `hosting: external` сервису из своего репо (бэкенд, кабинет, сайт, бот): его образ выкатывает хаб —
+  это `here`.
 - ❌ Дублировать `COMPOSE_PROFILES` явным списком в `stack.md` — профили выводит `de-template` из
   `Service map`.
 - ❌ Дублировать продуктовую аналитику (Problem / Users / surfaces) здесь — она в `<org>/strategy`,

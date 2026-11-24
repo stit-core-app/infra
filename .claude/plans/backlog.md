@@ -27,6 +27,9 @@
 - **split-edge-backend** — роль `edge` (multi-host split) с профилем `backend` не разбирается: `depends_on` бэкенда и
   его миграций — на `postgres`, сервис вне набора файлов роли (`ROLE_FILES[edge]`, `scripts/deploy.sh`), а
   `make validate` наборы ролей не собирает. Триггер: первый split-разворот с бэкендом.
+- **cabinet-surfaces-gate** — `cabinet origin`, смок `-- frontend --` и `make accept SVC=frontend` знают одну кабинетную
+  поверхность — сервис `frontend`: адрес второй поверхности в `HTTP_CORS_ORIGINS` и её запуск без привилегий гейт и
+  приёмка не сверяют. Триггер: вторая кабинетная поверхность в стеке.
 - **frontend-strategy-line** — строка `<org>/frontend` канона (`docs/reference/ecosystem.md`, «Кто что читает из
   `<org>/strategy`») и шаг `WHO` handoff называют, что кабинет берёт, а не его команды: синхронизацию снимка strategy
   и копии `openapi.json`, ворота `/release`, строки `STRATEGY` и `API` handoff кабинета вводят фазы P3, P6 и P7

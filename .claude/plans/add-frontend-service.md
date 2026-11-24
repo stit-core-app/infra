@@ -250,12 +250,18 @@ blocked-by: —
     runbook — «Кабинет не поднимается…», сбои старта бэкенда (env, Mailer вне dev, шина), DNS `app`, `нет пробы`,
     откат с миграцией приложения и кита; `getting-started.md` — DNS, профили движков и сервис-репо, бэкенд и кабинет.
     `P/prose.py S8` → ✓ 27, ✗ 0; `make check` → `✓ check clean`
-- [ ] **S9** — Правила и `docs/project/` (SEC-07; «Соседям» security — «не path-based», `read_only`): `traefik-routing`
+- [x] **S9** — Правила и `docs/project/` (SEC-07; «Соседям» security — «не path-based», `read_only`): `traefik-routing`
   — исключение «один origin для кабинета»; `compose-and-services` — статика без root и только для чтения,
   init-контейнер, выкатка с зависимостями; `multi-env`, `secrets-and-env`, `make-first`; `docs/project/README.md` и
   шаблоны — кабинет строкой `frontend` (`hosting: here`, профиль `frontend`)
   - Проверка: grep-список § Проза по `.claude/rules/` и `docs/project/` → ✗ 0; `make check` → `frontmatter PASS`,
     зелёный · Закрывает: AC8 · Зависит от: S8
+  - Сделано: `traefik-routing` — исключение с причиной (cookie host-only), следующая кабинетная поверхность;
+    `compose-and-services` — «Статика без root», «Init-контейнер миграций», бамп с зависимостями, откат;
+    `multi-env`, `secrets-and-env` — `FRONTEND_TAG`, первый тег сервис-репо; `make-first` и `Makefile` — откат с
+    миграцией приложения и кита; `docs/project/` — `here` и у кода в своём репо, `external` — чужой хостинг, одна
+    поверхность — один форк, кабинет и бэкенд в шаблонах; бэклог `cabinet-surfaces-gate`. `P/prose.py S9` → ✓ 33,
+    ✗ 0; `make check` → `frontmatter PASS`, `✓ check clean`
 - [ ] **S10** — Скиллы хаба знают кабинет («Соседям» security — заготовка `/health`, harness — вводные `/add-service`):
   `add-service` (кабинет из коробки, вариант «следующая кабинетная поверхность», проверка здоровья — по контракту
   образа), `stack-deep-dive` (канон сабдоменов с исключением, сети, профили), `service-deep-dive`, `init-project`,
@@ -351,6 +357,9 @@ blocked-by: —
   так, смысл тот же.
 - Первый тег бэкенда, кабинета и сайта в путях онбординга — `make bump` сразу после профиля, движки — `make ship`:
   профиль сервис-репо без тега роняет `make deploy`, а тег руками в `.env` — второй способ выкатки.
+- `hosting: external` — сервис на чужом хостинге; код в своём репо (бэкенд, кабинет, сайт, бот) — `here`: его образ
+  выкатывает хаб. Вторую кабинетную поверхность гейт, смок и приёмка не сверяют — правило это называет, машина —
+  бэклог `cabinet-surfaces-gate` с триггером.
 
 ## Handoff
 - SPA (`harden-runtime`, P7): ожидания хаба к образу кабинета — `P/coverage.md § Образ кабинета`; в `deployment.md`
@@ -372,5 +381,6 @@ blocked-by: —
 ## Где мы сейчас
 План принят дирижёром 24.11. Этап A1 (S1–S6) принят: перепроверка валидатора на `98a0079` — PASS
 (`M/validation-add-frontend-service-A1.md`). Этап A2: S7 — канон экосистемы про кабинет, контракт API и блок для его
-потребителей; S8 — документы хаба. Дальше — S9: правила `.claude/rules/` и `docs/project/`; строка отката в
-`make-first.md` и в `Makefile` — «с миграцией приложения» (неблокирующее 4 перепроверки).
+потребителей; S8 — документы хаба; S9 — правила и `docs/project/`. Дальше — S10: скиллы хаба (`add-service`,
+`stack-deep-dive`, `service-deep-dive`, `init-project`, `de-template`, `bootstrap-vps`, `smartdev`, `triage`) и гейт
+этапа A2 — `P/prose.py` по всему списку и регресс `P/stage-a1.sh`.

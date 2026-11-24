@@ -14,8 +14,9 @@ cross-repo.
 
 ## Service map
 <Авторитетный перечень всех частей продукта на стороне инфры. Сервис с hosting: here крутится
-контейнером в этом репо и получает `docs/project/services/<name>.md`; external — только строка
-контекста (по ней `de-template` печатает cross-repo next-step). Из этой карты выводятся
+контейнером в этом репо и получает `docs/project/services/<name>.md` (код — хоть в своём репо: бэкенд, кабинет,
+сайт); external — сервис на чужом хостинге, только строка контекста (по ней `de-template` печатает cross-repo
+next-step). Одна поверхность strategy — одна строка и свой сервис. Из этой карты выводятся
 `COMPOSE_PROFILES` (datastore→postgres/storage, backend→backend, кабинет `<org>/frontend` → frontend,
 сайт `<org>/site` → site).>
 
@@ -34,7 +35,8 @@ cross-repo.
 
 ## Edge
 <Traefik v3 + CrowdSec: какие middleware на public-роутах (`crowdsec@file`, `secure-headers@file`,
-`rate-limit@file` или кастомные). Rate-limit / особые роутеры (у сайта — форма, `/_image`, `www`).
+`rate-limit@file` или кастомные). Rate-limit / особые роутеры (у сайта — форма, `/_image`, `www`; у кабинета — `/api`
+его адреса на бэкенд).
 ИИ-боты: allowlist сетей вендоров по `robots.txt` сайта (`ai-bots.sources`).>
 
 ## Networks
@@ -47,7 +49,8 @@ crond, retention. `N/A` если storage-профиль не включён.>
 
 ## Observability
 <Куда идут логи (docker logs; журнал доступа Traefik — `/var/log/traefik/access.log`, его читает CrowdSec).
-Смок `make status` — хост, контейнеры, edge, сайт (`/healthz`, `robots.txt`, `sitemap.xml`). Метрики / трейсы — вне
+Смок `make status` — хост, контейнеры, edge, кабинет (liveness, `/` через edge, API кабинета), сайт (`/healthz`,
+`robots.txt`, `sitemap.xml`). Метрики / трейсы — вне
 фундамента шаблона; если проекту нужны, он поднимает свой стек сам. `N/A` если ничего сверх фундамента не решено.>
 
 ## Environments
@@ -61,4 +64,5 @@ crond, retention. `N/A` если storage-профиль не включён.>
 - configs/traefik/dynamic/* — клиент-специфичные routers/middlewares
 - DOMAIN в .env.example
 - ACME next-step: ACME_EMAIL/ACME_CASERVER в .env на VPS
-- для external-строк карты: cross-repo next-step (форкни <repo>)>
+- строки с образом сервис-репо: cross-repo next-step — форк `<org>/<repo>`, первый тег `make bump`
+- для external-строк карты: cross-repo next-step (что завести на чужом хостинге)>

@@ -25,7 +25,7 @@ paths:
 | ACME | `.env` | `ACME_EMAIL`, `ACME_CASERVER` |
 | Локально-сгенерированные | `.env` (auto после первого deploy) | `CROWDSEC_BOUNCER_API_KEY` |
 | Оператор-управление | `.env` | `COMPOSE_PROFILES`, `HOST_ROLE` |
-| Image-теги | `.env` (**строго**; бамп — `make bump SVC= TAG=`) | `BACKEND_TAG`, `SITE_TAG` (конвенция `<SVC>_TAG`) |
+| Image-теги | `.env` (**строго**; бамп — `make bump SVC= TAG=`) | `BACKEND_TAG`, `FRONTEND_TAG`, `SITE_TAG` (конвенция `<SVC>_TAG`) |
 | Среда сайта | `.env` (`ROBOTS_POLICY` ставит `make new-env` по `ENV`, замок — оператор) | `ROBOTS_POLICY` (`index` — прод, `noindex` — любая другая), замок `STAGING_BASIC_AUTH_USERS` |
 | Registry образов | `.env` (дефолт `git.stit.tech` в compose; другой registry — override) | `REGISTRY_HOST=git.stit.tech` |
 | Секреты профилей | `.env` (секции в `.env.example`) | `POSTGRES_*`, `JWT_SECRET`, `MINIO_*`, `RESTIC_*`, `SITE_SMTP_URL` |
@@ -41,11 +41,11 @@ make new-env             # prompt: PROJECT_NAME, ENV, DOMAIN, ACME_EMAIL
 make ship                # минимальный стек: traefik + crowdsec + landing
 ```
 
-Минимальному стеку секретов сверх ACME не нужно. Postgres/minio/backup/backend — в `compose.profiles`, не стартуют пока оператор их явно не включит.
+Минимальному стеку секретов сверх ACME не нужно. Postgres/minio/backup/backend/кабинет/сайт — в `compose.profiles`, не стартуют пока оператор их явно не включит.
 
 ## Operator flow — добавить секреты для нового профиля
 
-Когда стек дозрел до `postgres`/`storage`/`backend` — оператор:
+Когда стек дозрел до `postgres`/`storage`/`backend`/`frontend`/`site` — оператор:
 - берёт набор переменных профиля из `.env.example` (контракт с комментариями, как сгенерировать каждое);
 - генерирует случайные пароли (`openssl rand`), внешние значения (external S3, почтовый провайдер) подставляет свои;
 - дописывает блок `VAR=value` в `.env` на VPS (в git секреты не уезжают — `.env` gitignored).
@@ -59,9 +59,11 @@ make ship      # compose поднимет новые сервисы
 
 Project-specific переменные (например `STRIPE_KEY`) — тот же флоу + декларация в `.env.example` и `${VAR}` в compose (см. `secrets-and-env.md` § Новый секрет).
 
-Сайт (`site`) включается не `make ship`, а тегом: секция `profile site`, на не-прод — замок и `make deploy`, затем
-профиль и сразу `make bump SVC=site TAG=…`, затем `make accept SVC=site` — `docs/reference/ecosystem.md`
-(«Первый релиз сайта на среде»).
+Бэкенд, кабинет и сайт (`backend`, `frontend`, `site`) включаются не `make ship`, а первым тегом: секция профиля,
+затем профиль и сразу `make bump SVC=<svc> TAG=…` — профиль без тега роняет `make deploy`. Кабинет — после бэкенда
+(его API — `/api` того же адреса) и с записью `app.<домен>`, сайт на не-прод — после замка и `make deploy`; затем
+`make accept SVC=frontend` или `SVC=site` — `docs/reference/ecosystem.md` («Первый релиз кабинета на среде»,
+«Первый релиз сайта на среде»).
 
 ## Ротация
 
@@ -88,6 +90,6 @@ Default-стек поднимается **без** секретов профил
 | `frontend` (кабинет; его API — профиль `backend`) | `frontend` | `FRONTEND_TAG`; `FRONTEND_SENTRY_DSN` — по желанию |
 | `site` | `site` | `SITE_TAG`, `ROBOTS_POLICY`, канал формы (`SITE_FORM_*`, `SITE_SMTP_URL`); на не-прод — `ROBOTS_POLICY=noindex` и замок `STAGING_BASIC_AUTH_USERS` |
 
-Включить postgres + backend = `COMPOSE_PROFILES=postgres,backend` в `.env` на VPS + `make ship` (их секции в `.env` должны быть заполнены). `storage` требует одновременного `postgres` (backup делает pg_dumpall) — `deploy.sh` валидирует на single-host.
+Включить postgres + backend = `COMPOSE_PROFILES=postgres,backend` в `.env` на VPS (их секции в `.env` должны быть заполнены) + первый тег бэкенда `make bump SVC=backend TAG=…`. `storage` требует одновременного `postgres` (backup делает pg_dumpall) — `deploy.sh` валидирует на single-host.
 
 Каждая среда — отдельный VPS с собственным `ENV` и `.env`. Среда не конвертируется in-place: добавление env'а проекту = bootstrap нового VPS под этот env (skill `bootstrap-vps`).

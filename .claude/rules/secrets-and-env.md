@@ -23,7 +23,7 @@ envsubst'ом (`scripts/render-configs.sh`).
 | Identity | `PROJECT_NAME`, `ENV`, `DOMAIN` | `scripts/new-env.sh` |
 | ACME | `ACME_EMAIL`, `ACME_CASERVER` | `scripts/new-env.sh` / оператор |
 | Local-managed | `CROWDSEC_BOUNCER_API_KEY`, `COMPOSE_PROFILES`, `HOST_ROLE` | auto-register / оператор |
-| Image-теги | `BACKEND_TAG`, `SITE_TAG` (конвенция `<SVC>_TAG`) | оператор (`make bump SVC= TAG=`) |
+| Image-теги | `BACKEND_TAG`, `FRONTEND_TAG`, `SITE_TAG` (конвенция `<SVC>_TAG`) | оператор (`make bump SVC= TAG=`) |
 | Среда сайта | `ROBOTS_POLICY`, замок `STAGING_BASIC_AUTH_USERS` | `scripts/new-env.sh` (по `ENV`) / оператор |
 | Registry | `REGISTRY_HOST` (дефолт `git.stit.tech` в compose) | оператор, если registry другой |
 | Секреты профилей | `POSTGRES_*`, `JWT_SECRET`, `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*`, `RESTIC_*`, `BACKUP_AWS_*`, `SITE_SMTP_URL` | оператор (по `.env.example`) |
