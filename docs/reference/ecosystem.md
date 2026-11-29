@@ -24,13 +24,17 @@ sibling-checkout'ами. Из корня ведётся вся работа ([`p
 
 | Шаблон → форк | Роль |
 |---|---|
-| `business-strategy-template` → `<org>/strategy` | design-time source of truth: бизнес, AJTBD, SWOT, карта гипотез, карта процесса-опыта, продукты (vision/surface, interface, screens, fsd, слой страницы сайта, дизайн, telegram-bot-flow, mobile, services + domains), ИТ-периметр |
+| `business-strategy-template` → `<org>/strategy` | design-time source of truth: бизнес, AJTBD, SWOT, карта гипотез, карта процесса-опыта, продукты (vision/surface, interface — карта реализации историй, screens, fsd, слой страницы сайта, дизайн, telegram-bot-flow, mobile, services + domains), ИТ-периметр |
 | `project-infra-template-compose` → `<org>/infra` | runtime проекта (docker-compose на VPS) и **хаб**: программы сквозных задач, выкатка тегов (`make bump`) |
 | `go-backend-template` → `<org>/backend` | Go-сервис; в стеке хаба — сервис `backend` из коробки |
 | `spa-frontend-template` → `<org>/frontend` | React SPA (кабинет, всё за логином); в стеке хаба — сервис `frontend` из коробки |
 | `seo-frontend-template` → `<org>/site` | Astro SEO-сайт (индексируемый контент); в стеке хаба — сервис `site` из коробки |
 | `telegram-bot-template` → `<org>/<bot>` | Telegram-бот (Python, aiogram) |
 | `mobile-template` → `<org>/mobile` | KMP-приложение Android + iOS; релиз — в магазины |
+
+У слоёв методов strategy есть свои приложения — организации `xpm-app` (карта процесса-опыта),
+`hypothesis-map-app` (карта гипотез), `lswot-app` (LinkedSWOT) и `sim-app` (карта реализации историй);
+канон — `business-strategy-template/.claude/rules/method-layers.md`, §4.
 
 Библиотеки не форкаются, а подключаются зависимостью: `golibinfra` — Go-киты для Go-сервисов,
 `pylibinfra` — Python-киты (потребитель — `telegram-bot-template`). Итого 7 шаблонов + 2 библиотеки.
@@ -82,8 +86,10 @@ Git-хостинг и container registry — Gitea `git.stit.tech`.
 ## Кто что читает из `<org>/strategy`
 
 Чтение read-only и одностороннее: продукт авторится только в strategy её скиллами, соседи его
-читают. Пути — внутри `docs/projects/<slug>/` strategy, где `<slug>` — папка продукта. Контракт со
-стороны strategy — её `docs/README.md`, раздел «Что docs отдаёт соседям»: состав, закрытость и снимок
+читают. Исключение — выгрузка слоя приложением метода:
+`business-strategy-template/.claude/rules/method-layers.md`, §4, «Второй автор стратегии». Пути —
+внутри `docs/projects/<slug>/` strategy, где `<slug>` — папка продукта. Контракт со стороны
+strategy — её `docs/README.md`, раздел «Что docs отдаёт соседям»: состав, закрытость и снимок
 описаны там, здесь — карта.
 
 | Репо | Кто читает | Что | Зачем |

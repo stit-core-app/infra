@@ -106,9 +106,11 @@ git clone git@<host>:<org>/strategy.git      # дальше — форки по 
 3. **В репо — его скиллами.** Перед работой в репо прочитай его `CLAUDE.md` инструментом Read:
    Claude Code подхватит правила и скиллы репо, без этого их в сессии нет. Дальше — вход и скиллы
    репо: strategy — `/entrypoint` (клиент — `/entrypoint-for-business`) и исполнители слоёв,
-   артефакты strategy пишут только они; infra — `/smartdev`, `/init-project`, `/plan`; код-репо —
-   `/smartdev`, `/plan`, `/scaffold`, `/release`. Скилл, имя которого есть в нескольких репо или
-   совпадает со встроенной командой, зовётся с именем папки: `/infra:plan`, `/backend:smartdev`.
+   артефакты strategy пишут только они, кроме выгрузки слоя приложением метода
+   (`strategy/.claude/rules/method-layers.md`, §4); infra — `/smartdev`, `/init-project`, `/plan`;
+   код-репо — `/smartdev`, `/plan`, `/scaffold`, `/release`. Скилл, имя которого есть в
+   нескольких репо или совпадает со встроенной командой, зовётся с именем папки:
+   `/infra:plan`, `/backend:smartdev`.
 4. **Пути и команды репо — от его папки.** Пути в `CLAUDE.md` и скиллах репо — от корня репо:
    `.claude/plans/` в infra — это `infra/.claude/plans/`. Команды — в подоболочке:
    `(cd infra && make status)`; простой `cd` уводит всю сессию в репо.
