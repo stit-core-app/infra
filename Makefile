@@ -1,4 +1,4 @@
-.PHONY: help validate doctor check ship deploy render env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
+.PHONY: help up down validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
 
 SHELL := /usr/bin/env bash
 
@@ -10,13 +10,24 @@ SHELL := /usr/bin/env bash
 # compose интерполирует ${...} из --env-file .env: identity, ACME, секреты
 # профилей и image-теги (<SVC>_TAG — бампаются строго через .env, верб `bump`).
 # .env — единственный источник секретов (см. .claude/rules/secrets-and-env.md).
+# У локальной установки (ENV=local в .env, её ставит make up) модель своя: список
+# фрагментов — scripts/local.sh, последним ложится compose.local.yml.
+LOCAL := $(shell bash scripts/local.sh is-local && echo 1)
 COMPOSE_ARGS := --env-file .env \
-                -f docker-compose.yml $(addprefix -f ,$(wildcard compose/*.yml))
+                $(if $(LOCAL),$(shell bash scripts/local.sh files),-f docker-compose.yml $(addprefix -f ,$(wildcard compose/*.yml)))
 
 help: ## сгруппированный список команд
 	@awk 'BEGIN {FS = ":.*## "} \
 		/^##@ / {printf "\n\033[1m%s\033[0m\n", substr($$0, 5); next} \
 		/^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+##@ LOCAL
+# Приложение на этом компьютере, без сервера: compose.local.yml и scripts/local.sh.
+up: ## локальная установка: первый запуск спросит папку проектов, логин и пароль, потом — просто поднимает; порт первого запуска — LOCAL_PORT=
+	@bash scripts/local.sh up
+
+down: ## остановить локальную установку; база остаётся
+	@bash scripts/local.sh down
 
 ##@ LOOP
 validate: ## Compose syntax + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека (FORMAT=detailed)
@@ -53,9 +64,16 @@ render: ## envsubst для configs/**/*.tpl из .env
 #
 # Форма .env проверяется раньше, чем его прочтут compose и шелл скрипта: на строке не той
 # формы они сами печатают её кусок — хеш замка, пароль. Без .env проверять нечего.
-ps logs restart recreate build bump migrate restore-pg: env-form
+up down ps logs restart recreate build bump migrate restore-pg: env-form
 env-form:
 	@bash scripts/preflight-env.sh form
+
+# У локальной установки из OPS работают ps, logs, restart, recreate и migrate — на её модели.
+# Остальные вербы — только для сервера: версии образов установки закреплены в compose.local.yml,
+# а бэкапа, CrowdSec и рендера конфигов у неё нет.
+render build bump backup allowlist accept restore-pg: server-only
+server-only:
+	@if [ -n "$(LOCAL)" ]; then echo "ERR: это верб сервера, а здесь локальная установка (ENV=local в .env): её вербы — make up и make down" >&2; exit 2; fi
 
 ps: ## статус сервисов (на VPS; с workstation — через ssh)
 	@if [ -f .env ]; then docker compose $(COMPOSE_ARGS) ps; \
@@ -179,7 +197,8 @@ restore-pg: ## restore postgres из restic: make restore-pg SNAPSHOT=latest
 status: ## Сводка состояния репо + серверный смок для smartdev (A= "--full")
 	@bash scripts/tools/status.sh $(A)
 	@printf '\n== Server ==\n'
-	@if [ -f .env ]; then bash scripts/tools/smoke-run.sh; \
+	@if [ -n "$(LOCAL)" ]; then echo "  SKIP (локальная установка: её состояние — make ps и make doctor)"; \
+	elif [ -f .env ]; then bash scripts/tools/smoke-run.sh; \
 	elif [ -f .env.local ]; then bash scripts/tools/ssh.sh smoke 2>/dev/null || echo "  SKIP (VPS недоступен — проверь .env.local / сеть)"; \
 	else echo "  SKIP (нет .env.local — connection не задан, серверный смок пропущен)"; fi
 	@echo; echo "OK"

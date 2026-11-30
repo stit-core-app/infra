@@ -1,0 +1,36 @@
+# Маршруты локальной установки: имена, правила и приоритет роутеров — как на сервере
+# (compose/frontend.yml), только адрес один. Каждое правило начинается с Host(`localhost`): под
+# чужим именем, которое указывает на 127.0.0.1 (подмена DNS), страница из интернета дошла бы до API.
+http:
+  routers:
+    frontend:
+      rule: Host(`localhost`) && (Method(`GET`) || Method(`HEAD`))
+      entryPoints: [web]
+      middlewares: [local-headers]
+      service: frontend
+
+    # Путь и его подпути, а не префикс имени; приоритет выше кабинета при любой длине правил.
+    frontend-api:
+      rule: Host(`localhost`) && (Path(`/api`) || PathPrefix(`/api/`))
+      priority: 1000
+      entryPoints: [web]
+      middlewares: [local-headers]
+      service: backend
+
+  services:
+    frontend:
+      loadBalancer:
+        servers:
+          - url: http://frontend:8080
+    backend:
+      loadBalancer:
+        servers:
+          - url: http://backend:8080
+
+  middlewares:
+    # Состав secure-headers сервера без HSTS: вход без TLS. CSP ставит образ кабинета.
+    local-headers:
+      headers:
+        contentTypeNosniff: true
+        referrerPolicy: strict-origin-when-cross-origin
+        permissionsPolicy: camera=(), microphone=(), geolocation=()

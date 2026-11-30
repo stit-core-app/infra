@@ -1,0 +1,25 @@
+# Вход локальной установки — статический конфиг Traefik (compose.local.yml). Значений .env в нём
+# нет, рендер не нужен. Конфиг сервера — configs/traefik/traefik.yml.tpl.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+ping:
+  entryPoint: traefik
+
+entryPoints:
+  # Один вход, по http: порт опубликован только на 127.0.0.1.
+  web:
+    address: ":80"
+  # Проба здоровья контейнера; порт наружу не публикуется.
+  traefik:
+    address: ":8080"
+
+# Только файл: docker-сокет — это root на компьютере человека, а маршрутов здесь два.
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+
+log:
+  level: INFO

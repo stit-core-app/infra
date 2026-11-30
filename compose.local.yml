@@ -1,0 +1,109 @@
+# Локальная установка — приложение на компьютере человека (ENV=local в .env, make up и make down).
+# Файл ложится последним поверх docker-compose.yml и фрагментов compose/: их список — в
+# scripts/local.sh. Серверный стек (make deploy) его не берёт. Нужен Docker Compose ≥ 2.24.4:
+# раньше не было тегов !reset и !override.
+#
+# Отличия от сервера:
+#   - вход слушает только 127.0.0.1, без Let's Encrypt, CrowdSec и docker-сокета: маршруты
+#     заданы файлом (configs/traefik/local/), labels сервисов входу не нужны;
+#   - проект, контейнеры и сети названы по PROJECT_NAME: на компьютере живут и другие стеки;
+#   - версии образов приложения закреплены здесь, а не в .env: обновление — новая версия репо
+#     и make up. У backend, backend-migrate и backend-seed-admin тег один.
+name: ${PROJECT_NAME}
+
+x-local: &local
+  # На сервере логи ротирует daemon.json, на компьютере человека — никто.
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+networks:
+  proxy:
+    name: ${PROJECT_NAME}-proxy
+  backend-net:
+    name: ${PROJECT_NAME}-backend-net
+
+services:
+  traefik:
+    <<: *local
+    container_name: ${PROJECT_NAME}-traefik
+    # Порт — только с адресом: без него Docker на Linux открывает порт в сеть мимо файрвола.
+    ports: !override
+      - "127.0.0.1:${LOCAL_PORT:?нет в .env}:80"
+    volumes: !override
+      - ./configs/traefik/local/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./configs/traefik/local/dynamic:/etc/traefik/dynamic:ro
+    depends_on: !reset {}
+
+  postgres:
+    <<: *local
+    container_name: ${PROJECT_NAME}-postgres
+
+  nats:
+    <<: *local
+    container_name: ${PROJECT_NAME}-nats
+
+  backend:
+    <<: *local
+    image: ghcr.io/stit-core-app/backend:v0.1.0
+    container_name: ${PROJECT_NAME}-backend
+    # Файлы стратегии бэкенд пишет от UID и GID человека: иначе они стали бы чужими. Записи о таком
+    # пользователе в образе нет, поэтому домашняя папка процесса — /tmp.
+    user: "${LOCAL_UID:?нет в .env}:${LOCAL_GID:?нет в .env}"
+    environment:
+      HOME: /tmp
+      # ENV=local — имя среды для compose и проверок этого репо. Бэкенду — prod: вне dev он держит
+      # cookie входа с Secure, а её и на http://localhost принимают Chrome и Firefox.
+      APP_ENV: prod
+      # Адрес кабинета, как в заголовке Origin его страницы.
+      HTTP_CORS_ORIGINS: http://localhost:${LOCAL_PORT}
+      # Папка проектов: путь в контейнере тот же, что у человека и его агента.
+      PROJECTS_DIR: ${LOCAL_PROJECTS_DIR}
+      # Коммиты в стратегии — от имени человека, а папка проектов для git своя, даже когда
+      # Docker показывает в ней другого владельца.
+      GIT_AUTHOR_NAME: ${LOCAL_GIT_NAME}
+      GIT_AUTHOR_EMAIL: ${LOCAL_GIT_EMAIL}
+      GIT_COMMITTER_NAME: ${LOCAL_GIT_NAME}
+      GIT_COMMITTER_EMAIL: ${LOCAL_GIT_EMAIL}
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${LOCAL_PROJECTS_DIR}/*
+    volumes:
+      - type: bind
+        source: ${LOCAL_PROJECTS_DIR:?нет в .env}
+        target: ${LOCAL_PROJECTS_DIR:?нет в .env}
+        bind:
+          # Папки нет — отказ, а не пустая папка от root.
+          create_host_path: false
+    labels: !reset {}
+
+  backend-migrate:
+    <<: *local
+    image: ghcr.io/stit-core-app/backend-migrate:v0.1.0
+    container_name: ${PROJECT_NAME}-backend-migrate
+
+  # Учётная запись человека — разовым запуском из make up (повторный меняет пароль). Логин и пароль
+  # приходят из окружения самой команды: в .env и в аргументах их нет.
+  backend-seed-admin:
+    <<: *local
+    image: ghcr.io/stit-core-app/backend:v0.1.0
+    container_name: ${PROJECT_NAME}-backend-seed-admin
+    restart: "no"
+    profiles: [seed-admin]
+    entrypoint: ["/seed-admin"]
+    environment:
+      APP_ENV: prod
+      PG_DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      SEED_ADMIN_EMAIL:
+      SEED_ADMIN_PASSWORD:
+      SEED_ADMIN_NAME:
+    networks:
+      - backend-net
+
+  frontend:
+    <<: *local
+    image: ghcr.io/stit-core-app/frontend:v0.1.0
+    container_name: ${PROJECT_NAME}-frontend
+    labels: !reset {}

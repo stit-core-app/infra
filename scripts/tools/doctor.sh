@@ -14,6 +14,10 @@
 # Поэтому на чистом лаптоп-чекауте (нет .env/docker) doctor = OK (всё SKIP) —
 # make check остаётся зелёным.
 #
+# Локальная установка (ENV=local в .env, make up): модель — её, ключи — свои, а проверки
+# сервера (рендер, DNS, теги, боты) пропускаются. Сверх них — права .env, папка проектов и
+# пользователь: см. local install.
+#
 # Arg: --full — печатать захваченный stderr WARN/FAIL-проверок.
 #
 # Без set -e намеренно: doctor — диагностический оркестратор, он сам
@@ -39,6 +43,9 @@ st() {
 }
 
 echo "== doctor =="
+
+local_env=0
+! bash scripts/local.sh is-local || local_env=1
 
 # .env preflight считается раньше проверок, которые читают .env шеллом и compose: на
 # строке не той формы они сами печатают её кусок — хеш, пароль. Такие проверки при
@@ -85,9 +92,14 @@ elif [ ! -f .env ]; then
 elif [ "$env_rc" -ne 0 ]; then
   st "compose config" SKIP "$env_skip"
 else
-  args=(-f docker-compose.yml)
-  for f in compose/*.yml; do [ -f "$f" ] && args+=(-f "$f"); done
-  if cap=$(docker compose "${args[@]}" --env-file .env config -q 2>&1); then
+  if [ "$local_env" = 1 ]; then
+    cap=$(bash scripts/local.sh config .env 2>&1 >/dev/null); rc=$?
+  else
+    args=(-f docker-compose.yml)
+    for f in compose/*.yml; do [ -f "$f" ] && args+=(-f "$f"); done
+    cap=$(docker compose "${args[@]}" --env-file .env config -q 2>&1); rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
     st "compose config" PASS
   elif echo "$cap" | grep -qi 'cannot connect to the docker daemon\|is the docker daemon running'; then
     st "compose config" SKIP "docker daemon недоступен"
@@ -102,8 +114,11 @@ if [ ! -f .env ]; then
 elif [ "$env_rc" -ne 0 ]; then
   st ".env identity" SKIP "$env_skip"
 else
+  keys="PROJECT_NAME ENV DOMAIN ACME_EMAIL"
+  [ "$local_env" = 0 ] || keys="PROJECT_NAME ENV LOCAL_PORT LOCAL_PROJECTS_DIR LOCAL_UID LOCAL_GID
+    LOCAL_GIT_NAME LOCAL_GIT_EMAIL POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB JWT_SECRET"
   # shellcheck disable=SC1091
-  miss=$(. ./.env; for k in PROJECT_NAME ENV DOMAIN ACME_EMAIL; do
+  miss=$(. ./.env; for k in $keys; do
            [ -z "${!k:-}" ] && echo "$k"; done)
   if [ -z "$miss" ]; then
     st ".env identity" PASS
@@ -130,6 +145,8 @@ fi
 # 5. configs отрендерены (render-configs.sh: envsubst *.tpl)
 if [ ! -f .env ]; then
   st "configs render" SKIP "нет .env"
+elif [ "$local_env" = 1 ]; then
+  st "configs render" SKIP "локальная установка: рендера нет"
 elif [ -s configs/traefik/traefik.yml ]; then
   st "configs render" PASS
 else
@@ -139,6 +156,8 @@ fi
 # 6. DNS preflight (LE HTTP-01) — advisory, self-skip без .env
 if [ ! -f .env ]; then
   st "dns" SKIP "нет .env"
+elif [ "$local_env" = 1 ]; then
+  st "dns" SKIP "локальная установка: домена нет"
 elif [ "$env_rc" -ne 0 ]; then
   st "dns" SKIP "$env_skip"
 else
@@ -151,7 +170,19 @@ else
 fi
 
 # 7. .env покрывает обязательные ключи .env.example
-if [ ! -f .env ] || [ ! -f .env.example ]; then
+if [ "$local_env" = 1 ]; then
+  # Образец .env установки печатает тот же код, что пишет её .env; без любого его ключа стек
+  # не тот, что задуман, — отказ.
+  miss=()
+  for k in $(bash scripts/local.sh sample-env | sed -nE 's/^([A-Z][A-Z0-9_]*)=.*/\1/p'); do
+    grep -qE "^$k=" .env || miss+=("$k")
+  done
+  if [ ${#miss[@]} -eq 0 ]; then
+    st ".env coverage" PASS
+  else
+    st ".env coverage" FAIL "нет в .env: ${miss[*]}"
+  fi
+elif [ ! -f .env ] || [ ! -f .env.example ]; then
   st ".env coverage" SKIP "нет .env / .env.example"
 else
   req=$(grep -oE '^[A-Z_][A-Z0-9_]*=' .env.example | sed 's/=$//' | sort -u)
@@ -171,6 +202,8 @@ fi
 #    падает на ссылке образа (invalid reference format). Первый тег ставит make bump.
 if [ ! -f .env ]; then
   st "image tags" SKIP "нет .env"
+elif [ "$local_env" = 1 ]; then
+  st "image tags" SKIP "локальная установка: версии — в compose.local.yml, их держит make validate"
 elif [ "$env_rc" -ne 0 ]; then
   st "image tags" SKIP "$env_skip"
 else
@@ -189,11 +222,38 @@ fi
 
 # 9. Список источников allowlist ботов — та же версия реестра, что у соседа <org>/site
 #    (на VPS соседа нет — SKIP)
-read -r bots_status bots_note < <(bash scripts/tools/bots-sources.sh check 2>&1)
+if [ "$local_env" = 1 ]; then
+  bots_status=SKIP; bots_note="локальная установка: CrowdSec нет"
+else
+  read -r bots_status bots_note < <(bash scripts/tools/bots-sources.sh check 2>&1)
+fi
 case "$bots_status" in
   PASS|WARN|SKIP) st "bots sources" "$bots_status" "$bots_note" ;;
   *) st "bots sources" WARN "scripts/tools/bots-sources.sh check: $bots_status $bots_note" ;;
 esac
+
+# 10. Локальная установка: секреты читает только её хозяин, папка проектов на месте и доступна,
+#     а файлы в ней приложение пишет от имени того, кто его поднимает.
+if [ "$local_env" = 0 ]; then
+  st "local install" SKIP "не локальная установка"
+elif [ "$env_rc" -ne 0 ]; then
+  st "local install" SKIP "$env_skip"
+else
+  bad=$(
+    # shellcheck disable=SC1091
+    . ./.env
+    [ -n "$(find .env -perm 600)" ] || echo "права .env — не 600: chmod 600 .env"
+    { [ -d "${LOCAL_PROJECTS_DIR:-}" ] && [ -w "${LOCAL_PROJECTS_DIR:-}" ]; } ||
+      echo "папки проектов нет или в неё нельзя писать (LOCAL_PROJECTS_DIR)"
+    [ "${LOCAL_UID:-}:${LOCAL_GID:-}" = "$(id -u):$(id -g)" ] ||
+      echo "файлы пишет другой пользователь (LOCAL_UID, LOCAL_GID): нужен $(id -u):$(id -g)"
+  )
+  if [ -z "$bad" ]; then
+    st "local install" PASS
+  else
+    st "local install" FAIL "$(printf '%s' "$bad" | paste -sd';' - | sed 's/;/; /g')" "$bad"
+  fi
+fi
 
 echo
 if [ "$fail" -eq 0 ]; then

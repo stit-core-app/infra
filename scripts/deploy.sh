@@ -11,6 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 [ -f .env ] || { echo "ERR: .env missing" >&2; exit 1; }
+# Серверный стек на компьютере человека открыл бы порты 80 и 443 и завёл бы CrowdSec.
+! bash scripts/local.sh is-local ||
+  { echo "ERR: в .env — локальная установка (ENV=local): её поднимает make up, а make deploy — верб сервера" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "ERR: docker not reachable" >&2; exit 1; }
 
 # Рестарт по дифу конфигов (ниже) считается от ревизии, конфиги которой сервисы уже подхватили, —

@@ -32,6 +32,11 @@ prompt() {
   printf -v "$var" '%s' "$value"
 }
 
+if bash scripts/local.sh is-local; then
+  echo "ERR: в этой папке локальная установка (ENV=local): её .env создаёт и ведёт make up" >&2
+  exit 1
+fi
+
 if [ -f .env ]; then
   echo "NOTE: .env уже существует, не перегенерирую."
   PROJECT_NAME=$(awk -F= '/^PROJECT_NAME=/{print $2; exit}' .env)
@@ -40,6 +45,8 @@ else
   echo "=== Project identity ==="
   prompt PROJECT_NAME "PROJECT_NAME (lowercase, e.g. acme)"
   prompt ENV          "ENV (dev/prod/...)"
+  # Имя занято: по ENV=local вербы и проверки узнают локальную установку (make up).
+  [ "$ENV" != local ] || { echo "ERR: ENV=local — имя локальной установки; у среды на сервере другое имя" >&2; exit 1; }
   # Запись хоста: сайт получает её как SITE_URL и с другой не стартует — форму держит
   # scripts/preflight-env.sh (ниже и на каждом make deploy).
   prompt DOMAIN       "DOMAIN (e.g. acme.com: строчные, IDN — в punycode xn--…, без https:// и точки на конце)"

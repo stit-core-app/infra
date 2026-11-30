@@ -1,0 +1,313 @@
+#!/usr/bin/env bash
+# Локальная установка: приложение на компьютере человека, одна на компьютер (compose.local.yml).
+#
+#   up          make up — первый запуск задаёт вопросы, создаёт .env и заводит учётную запись;
+#               дальше только поднимает стек
+#   down        make down — останавливает стек, база остаётся
+#
+# Внутренности вербов, make validate и make doctor:
+#   is-local    код 0 — в .env этой папки локальная установка (ENV=local)
+#   files       compose-файлы её модели (-f …)
+#   config      итог модели в JSON при всех профилях: config <env-файл>
+#   sample-env  образцовый .env: на нём make validate собирает модель
+#
+# Вопросов три: папка проектов, логин и пароль. Остальное берётся с машины (UID и GID, имя и почта
+# git) или создаётся здесь (секреты). Пароль не попадает ни в .env, ни в аргументы команд: база
+# хранит только его хэш. Без терминала (запускает агент) папку даёт LOCAL_PROJECTS_DIR, а логин и
+# пароль спросит следующий make up в терминале. Другой порт — LOCAL_PORT=<порт> на первом запуске,
+# потом — правка .env и make up.
+#
+# Bash 3.2 (macOS) и утилиты BSD: без mapfile, declare -A, sed -i и GNU-ключей.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Имя проекта compose, приставка контейнеров и сетей. Образы — ghcr.io/<имя>/… (compose.local.yml).
+PROJECT=stit-core-app
+DEFAULT_PORT=8800
+MIN_PASSWORD=8
+# Фрагменты модели: CrowdSec, заглушки корня, хранилища и бэкапа в ней нет. Новый фрагмент попадает
+# в установку только этой строкой.
+FRAGMENTS="traefik postgres nats backend frontend"
+# Учётной записью отмечена сама база (комментарий к ней): у новой базы отметки нет, и make up
+# спросит логин и пароль снова.
+MARK=seed-admin
+
+die() { printf 'ERR: %s\n' "$*" >&2; exit 1; }
+
+files() {
+  local f
+  printf '%s' '-f docker-compose.yml'
+  for f in $FRAGMENTS; do printf ' -f compose/%s.yml' "$f"; done
+  printf ' -f compose.local.yml\n'
+}
+
+# Значение ключа — последняя строка KEY=… без обрамляющих кавычек (как в preflight-env.sh).
+val() { sed -n "s/^$1=//p" .env | tail -n 1 | sed -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'; }
+
+# Ключ и значение в форме, которую держит scripts/preflight-env.sh: слово, '…' или "…" без
+# подстановок. Значение, которое в неё не ложится, — отказ.
+env_line() {
+  local word='^[A-Za-z0-9_./:@%+=,-]*$'
+  if [[ $2 =~ $word ]]; then
+    printf '%s=%s\n' "$1" "$2"
+    return
+  fi
+  case $2 in
+    *\'*)
+      case $2 in
+        *[\"\`\$\\]*) return 1 ;;
+        *) printf '%s="%s"\n' "$1" "$2" ;;
+      esac ;;
+    *) printf "%s='%s'\n" "$1" "$2" ;;
+  esac
+}
+
+# .env установки: render_env <порт> <папка> <uid> <gid> <имя git> <почта git> <пароль базы> <ключ JWT>.
+# Каждая ${VAR} модели (files) — ключ этого списка: держит make validate.
+render_env() {
+  cat <<EOF
+# Локальная установка: файл создал первый make up (scripts/local.sh). Права — 600, в git его нет.
+# Поменяли значение — make up.
+
+PROJECT_NAME=$PROJECT
+ENV=local
+DOMAIN=localhost
+COMPOSE_PROFILES=postgres,backend,frontend
+
+# Адрес приложения — http://localhost:<порт>; с других устройств он не виден.
+$(env_line LOCAL_PORT "$1")
+# Папка проектов: приложение видит её по тому же пути и пишет в ней файлы стратегий.
+$(env_line LOCAL_PROJECTS_DIR "$2")
+# От чьего имени приложение пишет файлы (id -u, id -g).
+$(env_line LOCAL_UID "$3")
+$(env_line LOCAL_GID "$4")
+# От чьего имени приложение делает коммиты в стратегии.
+$(env_line LOCAL_GIT_NAME "$5")
+$(env_line LOCAL_GIT_EMAIL "$6")
+
+# Версии образов приложения закреплены в compose.local.yml. С пустым тегом серверный стек
+# (compose/ без compose.local.yml) на этом .env не поднимется.
+BACKEND_TAG=
+FRONTEND_TAG=
+
+# Секреты создал первый запуск. Пароль базы записан и в самой базе: правка здесь его не меняет.
+POSTGRES_USER=stit
+$(env_line POSTGRES_PASSWORD "$7")
+POSTGRES_DB=stit
+$(env_line JWT_SECRET "$8")
+# Сколько дней хранить журнал входов и действий.
+AUDIT_RETENTION_DAYS=365
+EOF
+}
+
+sample_env() {
+  render_env "$DEFAULT_PORT" "/home/user/my projects" 1000 1000 "Имя Фамилия" user@example.com sample sample
+}
+
+is_local() { [ -f .env ] && [ "$(val ENV)" = local ]; }
+
+# Одноимённые переменные шелла снимаются: у compose они важнее файла.
+env_file=.env
+compose() {
+  # shellcheck disable=SC2046
+  (unset $(sample_env | sed -nE 's/^([A-Z][A-Z0-9_]*)=.*/\1/p') COMPOSE_PROJECT_NAME COMPOSE_FILE
+   exec docker compose --env-file "$env_file" $(files) "$@")
+}
+
+# version_ge <версия> <не ниже> — сравнение трёх чисел; хвост сборки (-desktop.1) не считается.
+version_ge() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    sub(/^v/, "", a); split(a, x, /[.+-]/); split(b, y, /[.+-]/)
+    for (i = 1; i <= 3; i++) {
+      if (x[i] + 0 > y[i] + 0) exit 0
+      if (x[i] + 0 < y[i] + 0) exit 1
+    }
+    exit 0
+  }'
+}
+
+check_docker() {
+  command -v docker >/dev/null 2>&1 ||
+    die "нет Docker. Поставьте Docker Engine с плагином compose и повторите."
+  docker info >/dev/null 2>&1 ||
+    die "Docker не отвечает: запустите его; на Linux вашему пользователю нужен доступ к Docker (группа docker)."
+}
+
+check_machine() {
+  local v
+  [ "$(id -u)" -ne 0 ] ||
+    die "запустите make up от своего пользователя, без sudo: от его имени приложение пишет файлы стратегий."
+  check_docker
+  # Теги !reset и !override в compose.local.yml.
+  v=$(docker compose version --short 2>/dev/null) || die "нет плагина docker compose: поставьте его и повторите."
+  version_ge "$v" 2.24.4 || die "нужен Docker Compose 2.24.4 или новее, а стоит $v: обновите Docker."
+  # healthcheck.start_interval в compose/frontend.yml.
+  v=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || v=""
+  version_ge "$v" 25.0.0 || die "нужен Docker Engine 25 или новее, а стоит ${v:-неизвестная версия}: обновите Docker."
+  case "$(docker info --format '{{.SecurityOptions}}' 2>/dev/null)" in
+    *name=rootless* | *name=userns*)
+      die "Docker работает в режиме rootless или userns-remap: UID в контейнере и у вас не совпадут, и приложение не сможет писать файлы стратегий. Нужен обычный режим." ;;
+  esac
+}
+
+require_local() {
+  is_local ||
+    die "в этой папке .env серверной среды (ENV=$(val ENV)), а make up и make down — вербы локальной установки. На сервере — make deploy."
+}
+
+# ask <переменная> <вопрос> [умолчание]
+ask() {
+  local answer=""
+  IFS= read -r -p "$2${3:+ [$3]}: " answer || die "ввод закрыт"
+  printf -v "$1" '%s' "${answer:-${3:-}}"
+}
+
+port_ok() { [[ $1 =~ ^[1-9][0-9]{3,4}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]; }
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+# Папка проектов → dir: полный путь, как его пишут человек и его агент. Домашняя папка целиком и
+# всё выше неё — отказ: в ней ключи и пароли, а приложение получает папку на запись.
+use_projects_dir() {
+  local path=$1 real home
+  case $path in
+    "~") path=$HOME ;;
+    "~/"*) path=$HOME/${path#??} ;;
+  esac
+  [ -d "$path" ] || { echo "Нет такой папки: $path"; return 1; }
+  path=$(cd "$path" && pwd) && real=$(cd "$path" && pwd -P) && home=$(cd "$HOME" && pwd -P) ||
+    { echo "Папка не открывается: $1"; return 1; }
+  case "$home/" in
+    "${real%/}/"*) echo "Нужна папка с проектами, а не вся домашняя папка: приложение получит её на запись."; return 1 ;;
+  esac
+  [ -w "$path" ] || { echo "Нет прав на запись: $path"; return 1; }
+  env_line LOCAL_PROJECTS_DIR "$path" >/dev/null ||
+    { echo "В пути есть и одинарная кавычка, и знак \", \$, \` или \\ — переименуйте папку: $path"; return 1; }
+  dir=$path
+}
+
+# Логин и пароль → email, password. Правила — бэкенда: логин — почта, пароль — от 8 символов.
+ask_account() {
+  local again
+  echo "Учётная запись для входа в приложение. Пароль не записывается: забыли — восстановить его нельзя."
+  while :; do
+    ask email "Логин (почта)" "$1"
+    case $email in
+      *[[:space:]]*) ;;
+      ?*@?*) break ;;
+    esac
+    echo "Нужен адрес почты, например name@example.com."
+  done
+  while :; do
+    IFS= read -r -s -p "Пароль (от $MIN_PASSWORD символов): " password || die "ввод закрыт"
+    echo
+    if [ "${#password}" -lt "$MIN_PASSWORD" ]; then echo "Короче $MIN_PASSWORD символов."; continue; fi
+    IFS= read -r -s -p "Пароль ещё раз: " again || die "ввод закрыт"
+    echo
+    [ "$password" != "$again" ] || break
+    echo "Пароли не совпали."
+  done
+}
+
+secret() { head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n'; }
+
+first_run() {
+  local port=${LOCAL_PORT:-$DEFAULT_PORT} volume="${PROJECT}_postgres-data" from git_name git_email content
+  # Установка на компьютере одна: её том базы живёт и без папки. Новый .env к нему не подойдёт —
+  # пароль базы другой, — а второй клон пересоздал бы контейнеры первого.
+  if docker volume inspect "$volume" >/dev/null 2>&1; then
+    from=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+      --format '{{.Label "com.docker.compose.project.working_dir"}}' | head -n 1)
+    die "на этом компьютере уже есть установка — том базы $volume${from:+, папка $from}, а в этой папке нет .env. Запустите make up в папке установки; .env потерян — README, «Если потерялся .env»."
+  fi
+  port_ok "$port" || die "LOCAL_PORT=$port не подходит: нужно число от 1024 до 65535."
+  ! port_busy "$port" || die "порт $port занят другой программой. Выберите другой: LOCAL_PORT=<порт> make up"
+
+  if [ -n "${LOCAL_PROJECTS_DIR:-}" ]; then
+    use_projects_dir "$LOCAL_PROJECTS_DIR" || exit 1
+  elif [ -t 0 ]; then
+    echo "Первый запуск: три вопроса — папка проектов, логин и пароль."
+    while :; do
+      ask dir "Папка с проектами" "$HOME/git"
+      use_projects_dir "$dir" && break
+    done
+  else
+    die "первый запуск задаёт вопросы: запустите make up в терминале. Без терминала — LOCAL_PROJECTS_DIR=<папка> make up."
+  fi
+
+  git_name=$(git config --global --get user.name || true)
+  git_email=$(git config --global --get user.email || true)
+  if [ -z "$git_name" ] || [ -z "$git_email" ]; then
+    [ -t 0 ] || die "в git нет имени или почты: git config --global user.name и user.email."
+    echo "В git нет имени или почты: ими подписываются коммиты приложения в стратегии."
+    while [ -z "$git_name" ]; do ask git_name "Имя"; done
+    while [ -z "$git_email" ]; do ask git_email "Почта"; done
+  fi
+  if ! env_line LOCAL_GIT_NAME "$git_name" >/dev/null || ! env_line LOCAL_GIT_EMAIL "$git_email" >/dev/null; then
+    die "имя или почту git не записать в .env: в них и одинарная кавычка, и знак \", \$, \` или \\."
+  fi
+  [ ! -t 0 ] || ask_account "$git_email"
+
+  content=$(render_env "$port" "$dir" "$(id -u)" "$(id -g)" "$git_name" "$git_email" "$(secret)" "$(secret)")
+  (umask 077 && printf '%s\n' "$content" >.env)
+  echo "Создан .env (права 600). Папка проектов — $dir, файлы пишет $(id -un) ($(id -u):$(id -g)), коммиты — $git_name <$git_email>."
+}
+
+db() { compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d "$(val POSTGRES_DB)" -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }
+
+# Учётная запись, если у базы нет отметки о ней.
+account() {
+  local mark
+  mark=$(db "select shobj_description(oid, 'pg_database') from pg_database where datname = current_database()") ||
+    die "база не отвечает: make logs SVC=postgres"
+  [ "$mark" != "$MARK" ] || return 0
+  if [ -z "$password" ]; then
+    if [ ! -t 0 ]; then
+      echo "Учётной записи ещё нет: запустите make up в терминале — он спросит логин и пароль."
+      return 0
+    fi
+    ask_account "$(val LOCAL_GIT_EMAIL)"
+  fi
+  (SEED_ADMIN_EMAIL=$email SEED_ADMIN_PASSWORD=$password SEED_ADMIN_NAME=$(val LOCAL_GIT_NAME)
+   export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD SEED_ADMIN_NAME
+   compose run --rm --no-deps -T backend-seed-admin) ||
+    die "учётная запись не заведена (причина — выше). Повторите make up: он снова спросит логин и пароль."
+  db "comment on database \"$(val POSTGRES_DB)\" is '$MARK'" ||
+    die "учётная запись заведена, но база об этом не запомнила: make up спросит логин и пароль ещё раз."
+  echo "Учётная запись заведена: $email."
+}
+
+up() {
+  # dir — папка проектов; email и password живут только в памяти этого запуска.
+  local dir="" email="" password=""
+  check_machine
+  if [ -f .env ]; then
+    require_local
+    chmod 600 .env
+  else
+    first_run
+  fi
+  bash scripts/preflight-env.sh
+  echo "→ Поднимаю стек: в первый раз образы качаются несколько минут."
+  compose up -d --remove-orphans --wait --wait-timeout 180 ||
+    die "стек не поднялся (причина — выше). Состояние — make ps, логи — make logs SVC=<сервис>. Порт занят — другой LOCAL_PORT в .env и снова make up."
+  account
+  echo "Готово: http://localhost:$(val LOCAL_PORT). Остановить — make down, база останется."
+}
+
+down() {
+  [ -f .env ] || die "установки в этой папке нет: нет .env. Поставить — make up."
+  require_local
+  check_docker
+  compose down
+  echo "Остановлено, база осталась. Поднять снова — make up."
+}
+
+case "${1:-}" in
+  up) up ;;
+  down) down ;;
+  is-local) is_local ;;
+  files) files ;;
+  config) env_file=${2:-.env}; compose --profile '*' config --format json ;;
+  sample-env) sample_env ;;
+  *) echo "usage: scripts/local.sh up|down|is-local|files|config|sample-env" >&2; exit 2 ;;
+esac

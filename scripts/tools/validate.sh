@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pre-deploy gate: compose syntax (без .env — на образцовом env, при всех профилях) +
-# закреплённые образы + yamllint + .tpl render + .env.example coverage + frontmatter
+# модель локальной установки (compose.local.yml) + закреплённые образы + yamllint +
+# .tpl render + .env.example coverage + frontmatter
 # (skills/rules) + умолчания безопасности edge + один адрес кабинета + синтаксис
 # шелл-скриптов стека и форма расписаний.
 # Concise-by-default (строка на проверку + каноничный хвост):
@@ -36,6 +37,11 @@ if [ -f .env ] && ! env_cap=$(bash scripts/preflight-env.sh form 2>&1); then
   env_err=$(printf '%s\n' "$env_cap" | sed -n 's/^ENV-ERR: //p' | head -n 1)
 fi
 
+# ENV=local — локальная установка (make up): её .env серверной модели не подходит, и серверная
+# проверяется как на рабочей станции — на образцовом env.
+local_env=0
+! bash scripts/local.sh is-local || local_env=1
+
 # 1. compose syntax. С .env (VPS) модель собирается на нём — на включённых профилях. Без
 #    .env (рабочая станция) — при всех профилях на образцовом env: каждый ключ
 #    .env.example, активный или закомментированный, со значением примера или заглушкой.
@@ -62,7 +68,7 @@ elif [ ! -f .env ] && [ ! -f .env.example ]; then
 else
   args=(-f docker-compose.yml)
   for f in compose/*.yml; do [ -f "$f" ] && args+=(-f "$f"); done
-  if [ -f .env ]; then
+  if [ -f .env ] && [ "$local_env" = 0 ]; then
     envf=.env; note=""
   else
     envf=$(mktemp); sample_env > "$envf"
@@ -74,6 +80,32 @@ else
     rec "compose syntax" SKIP "docker daemon недоступен" "$cap"
   else
     rec "compose syntax" FAIL "$(printf '%s\n' "$cap" | grep -v 'level=warning' | head -n 1)" "$cap"
+  fi
+  [ "$envf" = .env ] || rm -f "$envf"
+fi
+
+# 1а. Модель локальной установки: фрагменты из scripts/local.sh и поверх них compose.local.yml —
+#     при всех профилях, на её .env или на образцовом. Образцовый печатает тот же код, что пишет
+#     .env первого запуска: ключ, которого в нём нет, compose молча подставил бы пустым — отказ.
+if ! command -v docker >/dev/null; then
+  rec "local model" SKIP "docker не установлен" "docker не установлен — пропускаем"
+elif [ "$local_env" = 1 ] && [ -n "$env_err" ]; then
+  rec "local model" FAIL "$env_err" "$env_cap"
+else
+  if [ "$local_env" = 1 ]; then
+    envf=.env; note=""
+  else
+    envf=$(mktemp); bash scripts/local.sh sample-env > "$envf"
+    note="образцовый env установки"
+  fi
+  cap=$(bash scripts/local.sh config "$envf" 2>&1 >/dev/null); rc=$?
+  unset_keys=$(printf '%s\n' "$cap" | sed -nE 's/.*The \\?"([A-Za-z0-9_]+)\\?" variable is not set.*/\1/p' | sort -u | paste -sd' ' -)
+  if [ -n "$unset_keys" ]; then
+    rec "local model" FAIL "в .env установки нет ключей: $unset_keys (scripts/local.sh)" "$cap"
+  elif [ "$rc" -eq 0 ]; then
+    rec "local model" PASS "$note" "OK${note:+ — $note}"
+  else
+    rec "local model" FAIL "$(printf '%s\n' "$cap" | grep -v 'level=warning' | head -n 1)" "$cap"
   fi
   [ "$envf" = .env ] || rm -f "$envf"
 fi
@@ -108,7 +140,7 @@ done < <(awk '
       else if (tag == "latest") print k[1] ": " ref " — :latest"
       else if (tag !~ /[0-9]/) print k[1] ": " ref " — тег без версии"
     }
-  }' docker-compose.yml compose/*.yml | sort)
+  }' docker-compose.yml compose/*.yml compose.local.yml | sort)
 if [ ${#pin_bad[@]} -eq 0 ]; then
   rec "image pins" PASS "" "OK — у каждого image digest или тег с версией; тег из .env и образ своей сборки не проверяются"
 else
@@ -121,7 +153,7 @@ if ! command -v yamllint >/dev/null; then
   rec "yamllint" SKIP "не установлен" "yamllint не установлен (pip install yamllint)"
 else
   if cap=$(yamllint -d "{extends: relaxed, rules: {line-length: disable}}" \
-             configs/ compose/ docker-compose.yml 2>&1); then
+             configs/ compose/ docker-compose.yml compose.local.yml 2>&1); then
     rec "yamllint" PASS "" "OK"
   else
     rec "yamllint" FAIL "" "$cap"
