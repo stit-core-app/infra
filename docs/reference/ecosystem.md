@@ -26,7 +26,7 @@
 | Шаблон → форк | Роль |
 |---|---|
 | `harness-template` → `<org>/harness` | корень проекта: карта проекта `CLAUDE.md`, общие настройки сессии, скиллы корня `/init-root` и `/root-status`; отсюда ведётся вся работа |
-| `business-strategy-template` → `<org>/strategy` | design-time source of truth: бизнес, AJTBD, SWOT, Карта гипотез, Карта процесса-опыта, продукты (vision/surface, interface — Карта реализации историй, screens, fsd, слой страницы сайта, дизайн, telegram-bot-flow, mobile, services + domains), ИТ-периметр |
+| `business-strategy-template` → `<org>/strategy` | design-time источник истины: бизнес, AJTBD, SWOT, Карта гипотез, Карта процесса-опыта, продукты (vision/surface, interface — Карта реализации историй, screens, fsd, слой страницы сайта, дизайн, telegram-bot-flow, mobile, services + domains), ИТ-периметр |
 | `project-infra-template-compose` → `<org>/infra` | runtime проекта (docker-compose на VPS) и **хаб**: программы сквозных задач, выкатка тегов (`make bump`) |
 | `go-backend-template` → `<org>/backend` | Go-сервис; в стеке хаба — сервис `backend` из коробки |
 | `spa-frontend-template` → `<org>/frontend` | React SPA (кабинет, всё за логином); в стеке хаба — сервис `frontend` из коробки |
@@ -171,7 +171,7 @@ strategy — её `docs/README.md`, раздел «Что docs отдаёт со
   добавляет `/add-service` по образцу `compose/frontend.yml`. Первый релиз на среде — ниже.
 - **Контракт API** — `openapi.json` бэкенда на теге релиза: образ тега отвечает по спеке того же тега, версии в пути
   нет. Потребители — кабинет и приложение `<org>/mobile` — держат копию спеки с локом и обновляют её только
-  синхронизацией с соседом `../backend`, стоящим на теге релиза: сборка потребителя соседнего чекаута не требует.
+  синхронизацией с соседом `../backend`, стоящим на теге релиза: сборка потребителя соседней рабочей копии не требует.
   Изменение API бэкенд объявляет блоком INFRA-HANDOFF с адресатом «потребители API» — его разбирает шаг `WHO` ниже.
 - **Сайт** — сервис `site` на корне `${DOMAIN}`, `www` — 301 на корень. Его контракт —
   `docs/reference/infra-handoff.md` в `<org>/site`; хаб выполняет его стеком: `compose/site.yml`, middleware
