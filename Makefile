@@ -58,7 +58,8 @@ render: ## envsubst для configs/**/*.tpl из .env
 	bash scripts/render-configs.sh
 
 ##@ OPS
-# Ops-вербы выполняются НА VPS. Sentinel — наличие `.env` (живёт только на сервере):
+# Ops-вербы выполняются НА VPS, в папке локальной установки — на её стеке. Sentinel —
+# наличие `.env` (он есть на сервере и у установки, в рабочей копии хаба его нет):
 # есть .env → локальный docker; нет → проксируем через scripts/tools/ssh.sh на VPS.
 # Connection для ssh.sh — из .env.local (см. .claude/rules/{make-first,env-local}.md).
 #

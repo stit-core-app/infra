@@ -141,9 +141,11 @@ check_machine() {
   # Теги !reset и !override в compose.local.yml.
   v=$(docker compose version --short 2>/dev/null) || die "нет плагина docker compose: поставьте его и повторите."
   version_ge "$v" 2.24.4 || die "нужен Docker Compose 2.24.4 или новее, а стоит $v: обновите Docker."
-  # healthcheck.start_interval в compose/frontend.yml.
+  # До Engine 28 порт, опубликованный на 127.0.0.1, был доступен соседям по локальной сети
+  # (moby/moby#45610). Ключу healthcheck.start_interval кабинета хватает и 25.
   v=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || v=""
-  version_ge "$v" 25.0.0 || die "нужен Docker Engine 25 или новее, а стоит ${v:-неизвестная версия}: обновите Docker."
+  version_ge "$v" 28.0.0 ||
+    die "нужен Docker Engine 28 или новее, а стоит ${v:-неизвестная версия}: в прежних порт приложения видят соседи по локальной сети. Обновите Docker."
   case "$(docker info --format '{{.SecurityOptions}}' 2>/dev/null)" in
     *name=rootless* | *name=userns*)
       die "Docker работает в режиме rootless или userns-remap: UID в контейнере и у вас не совпадут, и приложение не сможет писать файлы стратегий. Нужен обычный режим." ;;

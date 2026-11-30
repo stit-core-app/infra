@@ -6,7 +6,8 @@
   человека, `make down` и снова `make up`, порт закрыт для других устройств. Триггер: образы v0.1.0 в GHCR.
 - **local-model-gate** — `make validate` проверяет, что модель установки собирается, а порт только на `127.0.0.1`, имена
   и сети, папку проектов и маршруты входа — нет. Триггер: правка `compose.local.yml` или `configs/traefik/local/`.
-- **local-verbs** — `make update`, `make uninstall` и `make rebuild` (база заново из файлов стратегий). Триггер: выпуск 0.2.
+- **local-verbs** — `make update`, `make uninstall`, `make rebuild` (база заново из файлов стратегий) и новый пароль взамен
+  забытого: повторный `seed-admin` его меняет, но `make up` зовёт его только для новой базы. Триггер: выпуск 0.2.
 - **local-platforms** — macOS, Windows (WSL2), Safari, Podman, Colima и rootless Docker: поведение не проверено, на rootless
   `make up` останавливается. Триггер: установка на такой машине.
 - **local-agent-login** — агент входит в приложение тем же логином и паролем, а `make up` пароль не сохраняет: откуда агент

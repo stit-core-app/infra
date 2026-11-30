@@ -8,8 +8,8 @@
 #
 # FAIL только на том, что точно ломает стек И actionable здесь (compose
 # config invalid, .env без identity, строка .env не той формы, замок не-прод
-# среды, с которым не войти, Docker Engine старше 25 при профиле site или
-# frontend, пустой тег образа включённого сервиса).
+# среды, с которым не войти, Docker Engine старше 25 при профиле с start_interval,
+# а у локальной установки — старше 28, пустой тег образа включённого сервиса).
 # DNS — WARN (traefik сам ретрайнет ACME, см. preflight-dns.sh).
 # Поэтому на чистом лаптоп-чекауте (нет .env/docker) doctor = OK (всё SKIP) —
 # make check остаётся зелёным.
@@ -67,7 +67,9 @@ else
   case "${ver%%.*}" in
     ''|*[!0-9]*) st "docker engine" SKIP "${ver:+версия не разобрана: }${ver:-docker daemon недоступен}" ;;
     *)
-      if [ "${ver%%.*}" -ge 25 ] || [ -z "$need" ]; then
+      if [ "$local_env" = 1 ] && [ "${ver%%.*}" -lt 28 ]; then
+        st "docker engine" FAIL "$ver — локальной установке нужен Engine ≥ 28: в прежних порт на 127.0.0.1 видят соседи по локальной сети"
+      elif [ "${ver%%.*}" -ge 25 ] || [ -z "$need" ]; then
         st "docker engine" PASS "$ver"
       else
         # FAIL — сервис с этим ключом уже включён: всегда поднят или его профиль активен

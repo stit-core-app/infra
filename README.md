@@ -21,9 +21,10 @@ Compose. На компьютер он ставится одной командо
 
 **Что нужно:**
 
-- Docker Engine 25 или новее с плагином Compose 2.24.4 или новее (`docker version`,
-  `docker compose version`). Ваш пользователь должен запускать Docker без `sudo` — обычно для этого
-  его добавляют в группу `docker`. Режимы rootless и userns-remap не подходят.
+- Docker Engine 28 или новее с плагином Compose 2.24.4 или новее (`docker version`,
+  `docker compose version`): до Engine 28 порт приложения видят соседи по локальной сети. Ваш
+  пользователь должен запускать Docker без `sudo` — обычно для этого его добавляют в группу
+  `docker`. Режимы rootless и userns-remap не подходят.
 - `make` и `git`. Имя и почта из вашего git подписывают коммиты приложения в стратегиях; нет их —
   первый запуск спросит.
 - Chrome или Firefox.
