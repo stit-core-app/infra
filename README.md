@@ -23,21 +23,22 @@ Postgres, MinIO, backend, кабинет, индексируемый сайт, b
 ## Место в экосистеме
 
 ```
-~/git/<org>/                        корень проекта: CLAUDE.md — карта проекта, отсюда ведётся работа
-├─ strategy/                        design-time SoT: бизнес, продукт, домены, UX — проектируется первым
+~/git/<org>/                        корень проекта из harness-template: CLAUDE.md — карта проекта,
+│                                   отсюда ведётся работа
+├─ strategy/                        design-time SoT: продукт, UX и макет, домены — проектируется первым
 ├─ infra/   ← вы здесь              хаб: программы сквозных задач, выкатка тегов (make bump);
 │                                   один VPS на среду
 ├─ backend/ frontend/ site/ <bot>/  образ в registry своим /release → выкатка через infra
 └─ mobile/                          релиз — в магазины
 ```
 
-Форки одной орги лежат в корне проекта `~/git/<org>/`, и работа ведётся из корня: одна сессия
-Claude Code работает в каждом репо его скиллами, карта проекта — корневой `CLAUDE.md`
-([`docs/reference/project-root.md`](docs/reference/project-root.md)). Продукт проектируется
-первым — в `<org>/strategy` (форк
-[`business-strategy-template`](https://github.com/stit-core/business-strategy-template)).
-Карта всех репо, операционный флоу и контракты —
-[`docs/reference/ecosystem.md`](docs/reference/ecosystem.md).
+Корень проекта `~/git/<org>/` заводится из шаблона корня `harness-template`; форки одной орги лежат
+в нём, и работа ведётся из корня: одна сессия Claude Code работает в каждом репо его скиллами, карта
+проекта — корневой `CLAUDE.md` ([`docs/reference/project-root.md`](docs/reference/project-root.md)).
+Проект проектируется до кода — в `<org>/strategy` (форк
+[`business-strategy-template`](https://github.com/stit-core/business-strategy-template)): от
+продукта и облика через макет к доменам, сервисам и ИТ-периметру. Карта всех репо, операционный
+флоу и контракты — [`docs/reference/ecosystem.md`](docs/reference/ecosystem.md).
 
 ## Что внутри
 

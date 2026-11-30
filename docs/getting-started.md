@@ -37,7 +37,7 @@ live-проверок `make doctor` без `.env` — норма, не паде�
 
 1. Gitea (`https://git.stit.tech`) → `stit-core/project-infra-template-compose` →
    **Use this template** → `<org>/infra`.
-2. В корне проекта (заведён по `docs/reference/project-root.md`):
+2. В корне проекта (заведён из шаблона корня `harness-template` — `docs/reference/project-root.md`):
    `cd ~/git/<org> && git clone git@git.stit.tech:<org>/infra.git && cd infra`.
 3. `make setup` — ставит git-хуки (commit-msg, pre-commit на `.claude/plans/` + `docs/project/`)
    и PyYAML для frontmatter-проверки.

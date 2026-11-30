@@ -41,9 +41,9 @@ validate / plan / ship. Живого стека локально нет: при�
 
 **Роль:** runtime проекта и его **хаб**: здесь живут программы сквозных задач и отсюда идёт выкатка
 тегов. Один форк (`<org>/infra`) — один проект, один VPS на среду (dev/staging/prod). Работа ведётся из
-корня проекта `~/git/<org>/`: все репо проекта — его папки (этот — `infra/`, соседи — sibling-checkout'ы
-`../<name>`), карта проекта — корневой `CLAUDE.md` (`docs/reference/project-root.md`). Карта репо, флоу и
-контракты — канон `docs/reference/ecosystem.md`.
+корня проекта `~/git/<org>/` (он заводится из шаблона корня `harness-template`): все репо проекта — его
+папки (этот — `infra/`, соседи — sibling-checkout'ы `../<name>`), карта проекта — корневой `CLAUDE.md`
+(`docs/reference/project-root.md`). Карта репо, флоу и контракты — канон `docs/reference/ecosystem.md`.
 **Образы сервисов** — из registry `REGISTRY_HOST` (дефолт `git.stit.tech`); теги — строго в `.env`
 (`<SVC>_TAG`), выкатка — `make bump SVC=<svc> TAG=<tag>`. Из коробки в стеке — `compose/backend.yml`,
 `compose/frontend.yml` (кабинет на `app.${DOMAIN}`, его `/api` — бэкенду) и `compose/site.yml` (сайт на корне
@@ -56,8 +56,10 @@ surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 
 ## Оркестрация: флоу проекта
 
-1. **Сначала strategy.** Бизнес и продукт проектируются в `<org>/strategy` её скиллами
-   (`/entrypoint`, клиент — `/entrypoint-for-business`) до инфры; здесь продукт не авторится.
+1. **Сначала strategy.** Проект проектируется в `<org>/strategy` её скиллами (`/entrypoint`, клиент —
+   `/entrypoint-for-business`) до кода и инфры: от продукта и облика через макет и FSD-карту к
+   доменам, сервисам и ИТ-периметру — порядок `docs/reference/ecosystem.md § Операционный флоу`;
+   здесь продукт не авторится.
 2. **Реализация — из корня проекта, через хаб.** `/init-project` читает strategy и проектирует инфру.
    Сквозная задача — программа здесь (`/plan`, фаза на репо) → фазы в репо проекта, у каждой свой план
    (их ведёт сессия корня — сама или фоновыми агентами) → выкатка здесь.
@@ -130,7 +132,7 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 | Архитектура, сети, профили, non-goals | `docs/reference/architecture.md` |
 | Инфра-слой проекта (stack + карта сервисов + service-doc'и) | `docs/project/README.md` (вход для `/init-project` + `/de-template`) |
 | Экосистема: карта репо, флоу, резолв сиблингов, контракт сервис-репо ↔ хаб, handoff-блок релиза | `docs/reference/ecosystem.md` |
-| Корень проекта: карта проекта `CLAUDE.md`, общие настройки сессии, `local/`; как сессия корня видит репо | `docs/reference/project-root.md` |
+| Корень проекта из шаблона `harness-template`: карта проекта `CLAUDE.md`, общие настройки сессии, `local/`; как сессия корня видит репо | `docs/reference/project-root.md` |
 | Продуктовый контекст (vision/surfaces) | соседний `<org>/strategy` (форк `business-strategy-template`), читается cross-repo |
 | Per-env `.env`-контракт, multi-env, профили | `.claude/rules/multi-env.md` |
 | Compose-инварианты сервиса | `.claude/rules/compose-and-services.md` |
