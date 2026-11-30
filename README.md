@@ -22,7 +22,7 @@ Postgres, MinIO, backend, кабинет, индексируемый сайт, b
 
 ## Место в экосистеме
 
-```
+```text
 ~/git/<org>/                        корень проекта из harness-template: CLAUDE.md — карта проекта,
 │                                   отсюда ведётся работа
 ├─ strategy/                        design-time SoT: продукт, UX и макет, домены — проектируется первым
@@ -37,8 +37,8 @@ Postgres, MinIO, backend, кабинет, индексируемый сайт, b
 проекта — корневой `CLAUDE.md` ([`docs/reference/project-root.md`](docs/reference/project-root.md)).
 Проект проектируется до кода — в `<org>/strategy` (форк
 [`business-strategy-template`](https://github.com/stit-core/business-strategy-template)): от
-продукта и облика через макет к доменам, сервисам и ИТ-периметру. Карта всех репо, операционный
-флоу и контракты — [`docs/reference/ecosystem.md`](docs/reference/ecosystem.md).
+продукта и облика через макет и FSD-карту к доменам, сервисам и ИТ-периметру. Карта всех репо,
+операционный флоу и контракты — [`docs/reference/ecosystem.md`](docs/reference/ecosystem.md).
 
 ## Что внутри
 
@@ -81,11 +81,11 @@ PROJECT_NAME=acme ENV=prod DOMAIN=acme.com ACME_EMAIL=ops@acme.com \
 ```bash
 make ship        # check + push + (на main) ssh-deploy. На чистом дереве MSG не нужен.
 ```
-Минимальный стек (traefik / crowdsec / landing)
-живёт сразу. Дальше — активация профилей: допиши переменные профиля (см.
-`.env.example`) в `.env` на VPS и добавь профиль в `COMPOSE_PROFILES`. Движки (`postgres`, `storage`)
-поднимает `make ship`; бэкенд, кабинет и сайт — тегом: `make bump SVC=backend|frontend|site TAG=vX.Y.Z`,
-у кабинета и сайта затем приёмка — `make accept SVC=frontend` / `make accept SVC=site` (первый релиз на среде —
+Минимальный стек (traefik / crowdsec / landing) живёт сразу. Дальше — активация профилей: допиши
+переменные профиля (см. `.env.example`) в `.env` на VPS и добавь профиль в `COMPOSE_PROFILES`.
+Движки (`postgres`, `storage`) поднимает `make ship`; бэкенд, кабинет и сайт — тегом:
+`make bump SVC=backend|frontend|site TAG=vX.Y.Z`, у кабинета и сайта затем приёмка —
+`make accept SVC=frontend` / `make accept SVC=site` (первый релиз на среде —
 [`docs/reference/ecosystem.md`](docs/reference/ecosystem.md)).
 
 ## Принципы
@@ -101,7 +101,7 @@ make ship        # check + push + (на main) ssh-deploy. На чистом де
 
 - **Registry** — образы сервисов тянутся из `REGISTRY_HOST` (дефолт `git.stit.tech`); тег —
   `<SVC>_TAG` в `.env`, выкатка — `make bump SVC=<svc> TAG=<tag>`.
-- **API** — контракт — `openapi.json` на теге бэкенда; кабинет ходит в API по `/api` своего адреса (один origin),
+- **API** — `openapi.json` на теге бэкенда; кабинет ходит в API по `/api` своего адреса (один origin),
   остальные клиенты — по `api.<домен>` ([`docs/reference/ecosystem.md`](docs/reference/ecosystem.md)).
 - **`.env`-контракт и multi-env** — [`.claude/rules/multi-env.md`](.claude/rules/multi-env.md).
 - **Restore из backup'а** — `make restore-pg SNAPSHOT=latest`
@@ -111,7 +111,7 @@ make ship        # check + push + (на main) ssh-deploy. На чистом де
 
 | Куда | Зачем |
 |---|---|
-| [`docs/getting-started.md`](docs/getting-started.md) | путь от форка до работающей VPS |
+| [`docs/getting-started.md`](docs/getting-started.md) | путь от форка до работающего VPS |
 | [`docs/reference/`](docs/reference/) | архитектура · экосистема · корень проекта · runbook/DR |
 | [`CLAUDE.md`](CLAUDE.md) | точка входа для агента (ядро + роутер); дневной флоу — `/smartdev` |
 | `make help` | полный словарь команд |

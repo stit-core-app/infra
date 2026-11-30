@@ -42,7 +42,7 @@ model: inherit
 - `traefik.enable: "true"` + `traefik.docker.network: proxy`?
 - middlewares: минимум `crowdsec@file`? Публичный API — `crowdsec@file,secure-headers@file,rate-limit@file`?
 - `tls.certresolver: letsencrypt`?
-- Новый сабдомен не конфликтует с существующими (`grep -r 'Host(\`<sub>' compose/`)?
+- Новый сабдомен не конфликтует с существующими (``grep -r 'Host(`<sub>' compose/``)?
 
 ### Secrets / .env / .tpl
 - Никаких секретов в repo? `git diff --cached | grep -E '(token|secret|password)\s*[:=]\s*\S+'` — не должно быть значений.

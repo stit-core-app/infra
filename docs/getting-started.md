@@ -1,4 +1,4 @@
-# Getting started — от шаблона к своей проектной VPS
+# Getting started — от шаблона к своему проектному VPS
 
 **[META]** Этот файл — для потребителя шаблона. Описывает путь от форка до проекта, который
 ничего не помнит про шаблон. Удаляется на шаге де-темплейтизации (`/de-template`).
@@ -29,7 +29,7 @@ live-проверок `make doctor` без `.env` — норма, не паде�
   `docs/reference/runbook.md § Docker Engine старше 25`.
 - Для каждого env опубликован домен с A-записью на IP соответствующего VPS (LE HTTP-01); сайту на
   корне нужна ещё запись `www.<домен>`, кабинету — `app.<домен>`, API бэкенда — `api.<домен>` (или одна
-  wildcard-запись `*.<домен>`). Convention — `<env>.<domain>` или `<env>-<domain>`, но это вне шаблона.
+  wildcard-запись `*.<домен>`). Convention — `<env>.<домен>` или `<env>-<домен>`, но это вне шаблона.
 - Аккаунт в Gitea (`git.stit.tech`) с доступом к `<org>` и PAT для registry.
 - Локально: ansible 2.15+, git, ssh.
 
@@ -45,7 +45,7 @@ live-проверок `make doctor` без `.env` — норма, не паде�
 ## 1. Доступ к registry (один раз на проект)
 
 Образы сервис-репо (backend, frontend, site, бот) лежат в registry `REGISTRY_HOST` (дефолт
-`git.stit.tech`, Gitea): пушит их `/release` сервис-репо, VPS пуллит. Для pull каждой VPS нужен
+`git.stit.tech`, Gitea): пушит их `/release` сервис-репо, VPS пуллит. Для pull каждому VPS нужен
 PAT (Gitea → Settings → Applications) — логин на шаге 3. Другой registry — `REGISTRY_HOST` в
 `.env` (шаг 4). Секреты проекта целиком живут в `.env` на VPS (шаги 4 и 6) — контракт
 `.claude/rules/multi-env.md`.
@@ -110,21 +110,21 @@ make ship          # commit + check + push + (на main) ssh-deploy
 
 Или на VPS с пошаговым stdout: `make deploy`. Что произойдёт:
 1. `render-configs.sh` — envsubst для traefik.yml / middlewares / landing из `.env`.
-2. Always-on (traefik / crowdsec / landing) стартуют.
-3. Traefik запрашивает LE-cert на `${DOMAIN}` (landing).
-4. CrowdSec bouncer auto-register на первом подъёме — заполняет `CROWDSEC_BOUNCER_API_KEY`.
+2. CrowdSec стартует первым: bouncer auto-register на первом подъёме — заполняет `CROWDSEC_BOUNCER_API_KEY`.
+3. Остальные always-on (traefik / landing) стартуют.
+4. Traefik запрашивает LE-cert на `${DOMAIN}` (landing).
 
 Проверка: `make ps` (все healthy), `curl -fsS https://${DOMAIN}/` (landing через traefik+LE).
 
 ## 6. Активация дополнительных профилей
 
-По мере того как нужны postgres / storage / backend / кабинет / сайт — заполняете секреты и активируете profile.
+По мере того, как нужны postgres / storage / backend / кабинет / сайт, — заполняете секреты и активируете профиль.
 
 1. Возьмите набор переменных профиля из `.env.example` (контракт с комментариями,
-   как что сгенерировать — `openssl rand` где нужен случайный секрет). Допишите
+   как что сгенерировать — `openssl rand`, где нужен случайный секрет). Допишите
    заполненные `VAR=value` в `.env` на VPS.
 2. Там же в `.env` отредактируйте:
-   ```
+   ```bash
    COMPOSE_PROFILES=postgres,storage
    ```
    (`storage` обязательно с `postgres` — backup делает pg_dumpall; deploy.sh валидирует.)
@@ -155,10 +155,10 @@ make ship          # commit + check + push + (на main) ssh-deploy
 ## 7. `/init-project` — спроектировать инфру под продукт
 
 Skill-оркестратор `/init-project` ведёт онбординг инфры: читает продуктовый контекст из соседнего
-`<org>/strategy` (vision / surface продукта `docs/projects/<slug>/` — форк `business-strategy-template`, sibling-checkout) → проектирование
-стека и **карты сервисов** (`/stack-deep-dive`) → hosted-сервисы (`/service-deep-dive`) →
-`/de-template`. Сам не проектирует — чейнит специализированные скиллы и наполняет `docs/project/*`
-(`stack.md` + `services/<name>.md`) до `status: stable`, затем чейнит развёртку.
+`<org>/strategy` (vision / surface продукта `docs/projects/<slug>/` — форк `business-strategy-template`,
+sibling-checkout) → проектирование стека и **карты сервисов** (`/stack-deep-dive`) → hosted-сервисы
+(`/service-deep-dive`) → `/de-template`. Сам не проектирует — чейнит специализированные скиллы: они
+наполняют `docs/project/*` (`stack.md` + `services/<name>.md`) до `status: stable`, затем — развёртывание.
 
 Продуктовый слой (vision / surface) **не авторится здесь** — он живёт в `<org>/strategy` (продукт
 в `docs/projects/<slug>/`) и проектируется его скиллами первым, до инфры (`/entrypoint`). Этот шаг
@@ -166,10 +166,10 @@ Skill-оркестратор `/init-project` ведёт онбординг ин�
 
 ## 8. `/de-template` — своя инфра
 
-`/de-template` читает stable-артефакты `docs/project/`, мутирует репо in-repo: прунит
-неиспользуемые `compose/*.yml` + секции `.env.example` (при сайте на корне — и заглушку `landing` с
-`configs/landing/`), ставит
-`COMPOSE_PROFILES`, кастомит `CLAUDE.md`/README под идентичность проекта, срезает scaffolding.
+`/de-template` читает stable-артефакты `docs/project/` и правит сам репо: прунит неиспользуемые
+`compose/*.yml` + секции `.env.example` (при сайте на корне — и заглушку `landing` с
+`configs/landing/`), ставит `COMPOSE_PROFILES`, кастомит `CLAUDE.md`/README под идентичность
+проекта, срезает scaffolding.
 Cross-repo (форки backend/frontend, заполнение `.env` на VPS) — печатает next-steps, не выполняет.
 
 ## Готово

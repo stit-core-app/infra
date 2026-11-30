@@ -18,7 +18,7 @@ paths:
 | `base` | Pubkey оператора, системные пакеты, swap, лимиты journald, базовый sysctl |
 | `ssh-hardening` | Disable password auth, root login policy, fail2ban-style |
 | `docker` | Docker engine + compose plugin, daemon.json (log driver, log rotation) |
-| `stit-onboard` | Клонирование `<client-org>/infra`, deploy-key вывод, директории `/opt/<project>-infra` |
+| `stit-onboard` | Клонирование `<org>/infra`, deploy-key вывод, директории `/opt/<project>-infra` |
 
 Правило: один концерн = одна роль. Если в `base` появляется что-то про docker — переноси в `docker`.
 
@@ -42,7 +42,7 @@ paths:
 
 ## Fail-fast
 
-`ssh-hardening` роль **обязана** проверить что у root есть валидные `authorized_keys` ДО того как disable password auth. Иначе можно залочиться с VPS.
+`ssh-hardening` роль **обязана** проверить, что у root есть валидные `authorized_keys`, ДО того как отключить password auth. Иначе можно залочиться с VPS.
 
 ```yaml
 - name: Ensure root authorized_keys exists and non-empty
@@ -56,7 +56,7 @@ paths:
   when: not ak.stat.exists or ak.stat.size == 0
 ```
 
-Аналогично для firewall-роли (если появится) — не закрывай порт SSH без проверки что новый порт уже слушается.
+Аналогично для firewall-роли (если появится) — не закрывай порт SSH без проверки, что новый порт уже слушается.
 
 ## Tags
 

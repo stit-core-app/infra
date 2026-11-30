@@ -57,7 +57,7 @@ make ship  # render-configs перерендерит traefik.yml, traefik под
 
 2. **DNS** для `${DOMAIN}` (а также `api.${DOMAIN}`, `app.${DOMAIN}` у кабинета, `www.${DOMAIN}` у сайта etc. — по сабдоменам, которые будут активированы позже) указывает на IP VPS — нужно для HTTP-01 ACME challenge.
 
-3. **Gitea-репо** `<client-org>/infra` существует и склонирован из шаблона `project-infra-template-compose`.
+3. **Gitea-репо** `<org>/infra` существует и склонирован из шаблона `project-infra-template-compose`.
 
 4. **Доступ к registry** `REGISTRY_HOST` (дефолт `git.stit.tech`) — Gitea-аккаунт с PAT, которым
    VPS будет пуллить образы сервис-репо (нужен к активации профилей `backend`, `frontend` и `site`, шаг 7).
@@ -72,7 +72,7 @@ make ship  # render-configs перерендерит traefik.yml, traefik под
 
 ```ini
 [project_vps]
-prod ansible_host=<IP> ansible_user=root project_name=<p> project_repo_url=git@git.stit.tech:<client-org>/infra.git
+prod ansible_host=<IP> ansible_user=root project_name=<p> project_repo_url=git@git.stit.tech:<org>/infra.git
 
 [project_vps:vars]
 ansible_python_interpreter=/usr/bin/python3
@@ -103,7 +103,7 @@ ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml --tags onboard
 Сгенерит deploy-key в `/root/.ssh/<project>-deploy`, напечатает pubkey, попробует склонировать репо. **Первый запуск ожидаемо падает на clone** — deploy-key ещё не в Gitea.
 
 Скопируй pubkey → **попроси оператора зарегистрировать в Gitea**:
-- `git.stit.tech/<client-org>/infra` → Settings → Deploy Keys → Add → paste pubkey, **read-only**
+- `git.stit.tech/<org>/infra` → Settings → Deploy Keys → Add → paste pubkey, **read-only**
 
 ### 4. Re-run onboard (после регистрации deploy-key)
 
@@ -141,7 +141,7 @@ ACME_CASERVER=https://acme-staging-v02.api.letsencrypt.org/directory
 make ship          # commit + check + push + (на main) ssh-deploy
 ```
 
-Либо на VPS (debug-mode со пошаговым stdout):
+Либо на VPS (debug-mode с пошаговым stdout):
 ```bash
 ssh root@<IP>
 cd /opt/<project>-infra
@@ -169,7 +169,7 @@ make deploy
    (`backend`, `frontend`, `site`) поднимает его первый тег — `make bump` сразу после профиля (ниже).
 
 Оператор берёт набор переменных профиля из `.env.example`, генерирует случайные
-пароли где надо (`openssl rand`), дописывает блок `VAR=value` в `.env`.
+пароли, где надо (`openssl rand`), дописывает блок `VAR=value` в `.env`.
 
 После дописывания — на VPS:
 ```bash
@@ -228,7 +228,7 @@ Daily backup гоняется внутри backup-контейнера (busybox 
 make backup
 ```
 
-Должно завершиться успехом. Проверь в проектном Minio (или external endpoint) — `mcli` внутри minio-контейнера (make-first исключение). У алиаса `local` в контейнере сервера ключей нет: адрес с ключами корня — переменная `MC_HOST_local` из окружения контейнера:
+Должно завершиться успехом. Проверь в проектном MinIO (или external endpoint) — `mcli` внутри minio-контейнера (make-first исключение). У алиаса `local` в контейнере сервера ключей нет: адрес с ключами корня — переменная `MC_HOST_local` из окружения контейнера:
 ```bash
 docker exec minio sh -c 'MC_HOST_local="http://$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD@127.0.0.1:9000" mcli ls local/backups/'
 ```

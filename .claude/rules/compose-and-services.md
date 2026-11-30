@@ -18,8 +18,8 @@ paths:
 
 | Сеть | external | internal | Кто |
 |---|---|---|---|
-| `proxy` | — | нет | Traefik, CrowdSec + публичные сервисы (backend, frontend, site, landing) + outbound (backup → внешний S3) |
-| `backend-net` | — | да | postgres, nats, backend, backend-migrate |
+| `proxy` | — | нет | Traefik, CrowdSec + публичные сервисы (backend, frontend, site, landing, minio) + outbound (backup → внешний S3) |
+| `backend-net` | — | да | postgres, nats, backend, backend-migrate, minio, minio-init, backup |
 
 Если новый сервис нужен только внутрь — `backend-net`. Если публичный и ходит в БД — `proxy + backend-net`; публичный без данных стека (сайт, кабинет, заглушка) — только `proxy`.
 

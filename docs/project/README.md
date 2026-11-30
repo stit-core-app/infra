@@ -1,6 +1,6 @@
 # Infra artifacts
 
-Инфра-слой проектной VPS — **source of truth для `de-template`**: из чего стек состоит и как
+Инфра-слой проектного VPS — **source of truth для `de-template`**: из чего стек состоит и как
 этот VPS его хостит. **Продуктовый контекст** (проблема, пользователи, поверхности продукта)
 живёт в соседнем репо `business-strategy-template` (форк `<org>/strategy`, `docs/projects/<slug>/`) и
 читается **cross-repo** — здесь не дублируется. См. `docs/reference/ecosystem.md § Кто что читает из <org>/strategy`.
@@ -10,7 +10,7 @@
 
 ## Структура
 
-```
+```text
 docs/project/
 ├── README.md                ← этот файл
 ├── _templates/              ← пустые шаблоны для копирования
@@ -107,11 +107,11 @@ next-step (`ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
 ## Workflow
 
 1. `/init-project` читает продуктовый контекст из `<org>/strategy` (vision + surfaces) как scope.
-2. `cp _templates/stack.md docs/project/stack.md` → `/stack-deep-dive` — волны вопросов до
-   заполненной `Service map` + cross-cutting + Environments, до `status: stable`.
-3. Per hosted-сервис из карты (`hosting: here`): `cp _templates/service.md
+2. `cp docs/project/_templates/stack.md docs/project/stack.md` → `/stack-deep-dive` — волны вопросов
+   до заполненной `Service map` + cross-cutting + Environments, до `status: stable`.
+3. Per hosted-сервис из карты (`hosting: here`): `cp docs/project/_templates/service.md
    docs/project/services/<name>.md` → `/service-deep-dive <name>` — до `status: stable`.
-4. `scripts/tools/validate-project-doc.sh docs/project` зелёный → промоушн `status: draft → stable`.
+4. `make project-check` зелёный → промоушн `status: draft → stable`.
 5. `/de-template` читает stable-артефакты, выводит профили из `stack § Service map`, прунит
    неиспользуемое, кастомит `CLAUDE.md`/README под проект, печатает cross-repo next-steps.
 

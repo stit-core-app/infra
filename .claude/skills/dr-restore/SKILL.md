@@ -132,7 +132,7 @@ Local-default `s3:http://minio:9000/backups` отсутствует by design �
 
 Для prod — `RESTIC_REPOSITORY` в `.env` должен указывать на external endpoint. От local minio защищает только дисциплина оператора при заполнении `.env`.
 
-См. `docs/reference/runbook.md` → «Полная замена VPS» при сохранившемся репо и «Quarterly DR drill» для регулярной проверки что backup восстанавливается.
+См. `docs/reference/runbook.md` → «Полная замена VPS» при сохранившемся репо и «Quarterly DR drill» для регулярной проверки, что backup восстанавливается.
 
 ## Следующий шаг
 

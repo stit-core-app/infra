@@ -37,7 +37,7 @@ check: ## Каноничный pre-ship gate: validate + doctor + plan-check + p
 	@echo "✓ check clean"
 
 ##@ SHIP
-ship: ## commit + push + (если main) ssh-deploy. usage: make ship MSG="feat(foo): bar"
+ship: ## commit + check + push + (на main) ssh-deploy. usage: make ship MSG="feat(foo): bar"
 	bash scripts/ship.sh "$(MSG)"
 
 deploy: ## на VPS: git pull + render + compose up --wait

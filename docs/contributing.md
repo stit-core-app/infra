@@ -34,7 +34,7 @@ Subagent'ы: `explorer` (read-many), `reviewer` (severity-graded review) — о�
 
 ## Цикл одной задачи
 
-```
+```text
 prompt → /smartdev (cockpit: make status, читает активные планы, чейнит режим)
        → plan (planning-first: изменение идёт через план в .claude/plans/; сквозная задача — программа)
        → act (RED→GREEN: make validate/doctor; работа в сервис-репо — сессией корня проекта в их папках, CLAUDE.md § Оркестрация)
@@ -73,7 +73,7 @@ git-хуки + `permissions.deny`; soft-guidance — CLAUDE.md и rules. Pre-pus
 
 ## Что осознанно не делаем
 
-- **CI/runner'ы/push-trigger** — деплой это `make ship` → ssh → `deploy.sh`. Никакого Gitea-CI.
+- **CI/runner'ы/push-trigger** — деплой идёт через `make ship` → ssh → `deploy.sh`. Никакого Gitea-CI.
 - **Claude Code хуки** — инварианты на git-хуках + `permissions.deny`, не на PreToolUse/Stop.
 - **Архив планов** — закрытый план удаляется целиком, история — в `git log` (forward-only).
 - **ADR-папка** — «почему» живёт present-state inline в reference-доках, без датированных ADR.

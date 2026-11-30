@@ -22,7 +22,7 @@ paths:
 - `s3` / `minio` — MinIO S3 API / Console
 - (опц) `admin`, `worker-status` и т.д. под клиентские нужды
 
-Перед добавлением — `grep -r 'Host(\`<sub>' compose/`.
+Перед добавлением — ``grep -r 'Host(`<sub>' compose/``.
 
 ## Корневой домен и www
 
@@ -105,7 +105,7 @@ Dashboard не expose'им — на проектной стороне он не 
 
 ## gRPC / WebSocket
 
-gRPC — `&& Headers(\`Content-Type\`, \`application/grpc\`)` рулом + `loadbalancer.server.scheme: h2c`. WebSocket работает прозрачно.
+gRPC — ``&& Headers(`Content-Type`, `application/grpc`)`` рулом + `loadbalancer.server.scheme: h2c`. WebSocket работает прозрачно.
 
 ## После правки
 

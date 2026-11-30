@@ -138,7 +138,7 @@ docker logs traefik --tail=200 | grep -i 'acme\|challenge'
 - Сайт: у `www.<DOMAIN>` своя A-запись (роутер `site-www`); у среды на поддомене имени `www` обычно нет — ошибка ACME на нём ожидаема, `make doctor` предупреждает (`dns`).
 - Кабинет: у `app.<DOMAIN>` своя A-запись (роутеры `frontend` и `frontend-api`) — при профиле `frontend` её проверяет `make doctor` (`dns`).
 - Порт 80 открыт извне? HTTP-01 challenge ходит на `:80/.well-known/acme-challenge/...`.
-- Rate limit LE: 50 cert/week per registered domain. Если хитанули — ждать неделю или использовать staging endpoint (отдельный `caServer` в traefik.yml).
+- Rate limit LE: 50 cert/week per registered domain. Если хитанули — ждать неделю или использовать staging endpoint (`ACME_CASERVER` в `.env`).
 - `/letsencrypt/acme.json` существует и `chmod 0600`? Иногда после восстановления volume'а права слетают.
 
 ## Traefik перезапускается, edge не отвечает
@@ -258,7 +258,7 @@ make doctor                       # ключ и номер каждой стро
 
 Backup-формат — `pg_dumpall | gzip | restic backup --stdin` (один файл `pgdump-<UTC>.sql.gz` внутри snapshot'а, не tree).
 
-**Не делай `restic restore --target /data`** — снапшоты не содержат volume-структуру, restore не вернёт раздел `postgres-data`. Только через `restic dump <id> <filename> | gunzip | psql`.
+**Не делай `restic restore --target /data`** — снапшоты не содержат volume-структуру, restore не вернёт том `postgres-data`. Только через `restic dump <id> <filename> | gunzip | psql`.
 
 Канон — helper-скрипт. На VPS из `/opt/<p>-infra/`:
 
@@ -320,7 +320,7 @@ make ship
 **Предусловие:** `RESTIC_REPOSITORY` указывал на **внешний** S3 (не на проектный minio — он умер вместе с хостом) и у оператора есть offsite-копия `.env` (минимум `RESTIC_*` + `BACKUP_AWS_*`). Если стоял local minio — снапшоты уже потеряны вместе с host'ом, restore невозможен.
 
 1. Заказать новый VPS, обновить A-record `${DOMAIN}` и сабдомены на новый IP (TTL заранее снизить).
-2. `ansible-playbook -i inventory.ini bootstrap.yml` (с обновлённым `ansible_host`). Зарегистрировать deploy-key.
+2. `ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml` (с обновлённым `ansible_host`). Зарегистрировать deploy-key.
 3. На новом VPS: `make new-env` + восстановить секреты в `.env` из offsite-копии (`RESTIC_*`, `BACKUP_AWS_*`, секции активных профилей).
 4. `make ship` (или на VPS `make deploy`) → стек поднимается, postgres стартует пустой.
 5. Restore postgres из restic:

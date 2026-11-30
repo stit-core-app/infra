@@ -41,7 +41,7 @@ make new-env             # prompt: PROJECT_NAME, ENV, DOMAIN, ACME_EMAIL
 make ship                # минимальный стек: traefik + crowdsec + landing
 ```
 
-Минимальному стеку секретов сверх ACME не нужно. Postgres/minio/backup/backend/кабинет/сайт — в `compose.profiles`, не стартуют пока оператор их явно не включит.
+Минимальному стеку секретов сверх ACME не нужно. Postgres/minio/backup/backend/кабинет/сайт — в `compose.profiles`, не стартуют, пока оператор их явно не включит.
 
 ## Operator flow — добавить секреты для нового профиля
 

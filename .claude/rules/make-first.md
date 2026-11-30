@@ -1,6 +1,6 @@
 ---
 name: make-first
-description: make-first дисциплина — все операции через `make <verb>` (единый словарь из Makefile), скрипты за таргетами напрямую не дёргаем. Список легитимных raw-docker исключений (restic/cscli/mcli/ls через `docker exec`, `docker compose config`, throwaway `docker run` в DR) и local-vs-remote split (authoring локально, ops на VPS). Грузится при правке Makefile, scripts/, скилов.
+description: make-first дисциплина — все операции через `make <verb>` (единый словарь из Makefile), скрипты за таргетами напрямую не дёргаем. Список легитимных raw-docker исключений (restic/cscli/mcli/ls через `docker exec`, `docker compose config`, throwaway `docker run` в DR) и local-vs-remote split (authoring локально, ops на VPS). Грузится при правке Makefile, scripts/, скиллов.
 paths:
   - "Makefile"
   - "scripts/**"
@@ -11,7 +11,7 @@ paths:
 
 Единый интерфейс к репо — `make <verb>`. `make help` печатает сгруппированный словарь.
 Скрипты за таргетами (`scripts/tools/*`, `scripts/*.sh`) реализуют детали — **напрямую их
-не зови** из скилов/доков: верб стабилен, путь скрипта — нет. Это держит один способ сделать
+не зови** из скиллов/доков: верб стабилен, путь скрипта — нет. Это держит один способ сделать
 вещь и одно место для его эволюции.
 
 ## Словарь вербов
@@ -37,7 +37,7 @@ paths:
 ## Raw-docker — когда легитимно
 
 Прямой `docker`/`docker compose` оправдан только там, где make-верба нет и команда говорит
-сама за себя. Каждый такой вызов в доке/скиле помечай как explanatory (зачем именно raw):
+сама за себя. Каждый такой вызов в доке/скилле помечай как explanatory (зачем именно raw):
 
 - **`docker exec <c> <tool> …`** для инструмента внутри контейнера, у которого нет make-обёртки:
   `restic` (в `backup`), `cscli` (в `crowdsec`), `mcli` (в `minio`), `wget` к сайту изнутри (`docker exec site

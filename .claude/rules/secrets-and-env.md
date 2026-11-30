@@ -126,7 +126,7 @@ identity + ACME из `.env`, других секретов не требует.
 
 ## Что нельзя коммитить (cross-check)
 
-`git diff --cached` перед коммитом — убедись что нет:
+`git diff --cached` перед коммитом — убедись, что нет:
 - `.env` или `.env.local` / `.env.production`
 - `.onboard-creds` (safety-net в .gitignore)
 - `*.pem`, `*.key`

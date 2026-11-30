@@ -3,7 +3,7 @@
 Роутер по docs. Три аудитории + design source-of-truth.
 
 ## Потребителю шаблона
-- [getting-started.md](getting-started.md) — путь от форка до работающей проектной VPS:
+- [getting-started.md](getting-started.md) — путь от форка до работающего проектного VPS:
   доступ к registry → bootstrap нового VPS → первый деплой → активация профилей →
   `/init-project` → своя инфра. **[META]** — удаляется при де-темплейтизации.
 

@@ -1,10 +1,10 @@
 # Architecture
 
-Single-VPS docker-compose стек одного проекта (дефолт). Все сервисы — контейнеры на одной машине, сетевая изоляция через docker networks. Опционально Postgres / MinIO / edge разносятся по 3-4 хостам — см. «Multi-host split (opt-in)»; single-host не меняется, пока split не выбран явно.
+Single-VPS docker-compose стек одного проекта (дефолт). Все сервисы — контейнеры на одной машине, сетевая изоляция через docker networks. Опционально Postgres / MinIO / edge разносятся по 3–4 хостам — см. «Multi-host split (opt-in)»; single-host не меняется, пока split не выбран явно.
 
 ## Слои
 
-```
+```text
                          Internet
                             │
                        ┌────┴─────┐
@@ -45,7 +45,7 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
   только сервисы стека. Пересмотр — вынос шины на другой хост или чужой сервис в `backend-net`.
 - **Миграции бэкенда** — init-контейнер `backend-migrate` того же тега, что api: api стартует после него, а
   `make bump` гоняет его нового тега раньше замены api; разовый запуск — `make migrate SVC=backend CMD=…`.
-- **Minio** (образ Silo — форк MinIO, клиент `mcli`): S3-storage на `s3.${DOMAIN}` / console `minio.${DOMAIN}`; bucket `app-uploads` для backend, `backups` для restic; service-accounts создаёт `minio-init`.
+- **MinIO** (образ Silo — форк MinIO, клиент `mcli`): S3-storage на `s3.${DOMAIN}` / console `minio.${DOMAIN}`; bucket `app-uploads` для backend, `backups` для restic; service-accounts создаёт `minio-init`.
 
 ## Сети
 
@@ -54,7 +54,7 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 | `proxy` | bridge (наружу через traefik) | Traefik (edge), CrowdSec, landing, site, frontend и backend (входящий HTTPS), minio (S3 + Console), backup (исходящий к внешнему S3) |
 | `backend-net` | bridge, **internal** | postgres, nats, backend, backend-migrate, minio, minio-init, backup |
 
-Постгрес НЕ в `proxy` — он недоступен извне. Backend стучится в постгрес по hostname `postgres` через `backend-net`.
+Postgres НЕ в `proxy` — он недоступен извне. Backend стучится в Postgres по hostname `postgres` через `backend-net`.
 Сайту и кабинету данные стека не нужны — они только в `proxy`. Порты наружу публикует один Traefik (80, 443).
 
 ## Edge: журнал доступа и CrowdSec
@@ -111,7 +111,7 @@ Backup может писать в любой restic-совместимый endpo
 
 ## Deploy-флоу
 
-```
+```text
 laptop оператора                          VPS
    │                                        │
    │  make ship MSG="..."                    │
@@ -206,7 +206,7 @@ TLS/шифрование cross-host трафика; репликация / HA / 
 - **Следующая кабинетная поверхность** — свой форк `<org>/frontend` и свой сервис на своём адресе по образцу
   `compose/frontend.yml`.
 - **Redis** (cache) — `compose/redis.yml` + backend-net.
-- **Worker** (отдельный binary) — `compose/worker.yml`, обычно тот же image что backend, но `command: /app/worker`.
+- **Worker** (отдельный binary) — `compose/worker.yml`, обычно тот же image, что backend, но `command: /app/worker`.
 
 Коллектора телеметрии в стеке нет: бэкенд идёт с `OTEL_SDK_DISABLED=true`, метрики и трейсы — стек проекта.
 

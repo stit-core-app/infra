@@ -33,7 +33,7 @@ description: Добавить новый сервис в проектную ин
 - **Вводные сервис-репо** — из его контракта, а не у оператора: контракт образа (у кабинета —
   `docs/reference/deployment.md` форка, у сайта — `docs/reference/infra-handoff.md`: порт, проба здоровья, env,
   запуск, требования к edge) и блок INFRA-HANDOFF его `/release`.
-- **Сабдомен** (если public): `<sub>.${DOMAIN}`. Проверить: `grep -r 'Host(\`<sub>' compose/`.
+- **Сабдомен** (если public): `<sub>.${DOMAIN}`. Проверить: ``grep -r 'Host(`<sub>' compose/``.
 - **Тип доступа**:
   - public с UI/API (требует WAF + rate-limit) → `crowdsec@file,secure-headers@file,rate-limit@file`
   - сервис-сервис → не в `proxy`, без traefik labels
@@ -149,7 +149,7 @@ CrowdSec общий).
    профиля) с комментарием как сгенерировать / откуда взять.
 
 3. Оператор дописывает значения в `.env` на VPS по `.env.example` (генерирует
-   пароли где нужно). Без заполненных значений сервис стартует с пустым env и падает.
+   пароли, где нужно). Без заполненных значений сервис стартует с пустым env и падает.
 
 4. В compose добавь `profiles:` (если сервис opt-in):
    ```yaml
@@ -168,7 +168,7 @@ CrowdSec общий).
 
 - Backup-контейнер дефолтом бэкапит **только** postgres (через `pg_dumpall`). Если новый сервис хранит state в named volume — он **не** попадает в backup автоматически.
 - Если нужен — расширь `containers/backup/backup-now` (например `tar` volume → restic stdin).
-- Если добавляешь ещё один Postgres — обнови `backup-now` чтоб бэкапить и его (либо отдельным host'ом в restic, либо ещё один pg_dumpall с другим target'ом).
+- Если добавляешь ещё один Postgres — обнови `backup-now`, чтобы бэкапить и его (либо отдельным host'ом в restic, либо ещё один pg_dumpall с другим target'ом).
 
 ### 6. Smoke-проверка (если нужна bespoke-проверка на входе cockpit)
 
@@ -219,4 +219,4 @@ CrowdSec общий).
 - `:latest` "временно" — никогда не временно.
 - Public без `crowdsec@file` — открыт миру без WAF.
 - Inline-значение секрета в compose (`password: hunter2`) — только `${VAR}` из `.env`.
-- Прокидывал секрет через label/command — может попасть в логи.
+- Секрет через label/command — может попасть в логи.

@@ -1,7 +1,7 @@
 # project-infra-template-compose — гайд для агентов
 
 Шаблон проектной инфры stit: docker-compose стек одного VPS на клиентский
-проект. Edge (Traefik v3 + CrowdSec) + Postgres + Minio + backend + кабинет + сайт + backup.
+проект. Edge (Traefik v3 + CrowdSec) + Postgres + MinIO + backend + кабинет + сайт + backup.
 Копируется в `<client-org>/infra`, адаптируется под домен/стек.
 
 Этот файл — **always-on ядро + роутер**: здесь только то, что должно быть в контексте всегда
@@ -19,9 +19,9 @@
 
 ## Точка входа
 
-- **`/smartdev`** — cockpit сессии: за один проход `make status`, поднимает активный план и сам
-  переключает в нужный режим (triage / plan / add-service / dr-restore / bootstrap-vps / задача
-  сиблингу). Запускай в начале сессии и после `/clear`.
+- **`/smartdev`** — cockpit сессии: за один проход гоняет `make status`, поднимает активный план и
+  сам переключает в нужный режим (init-project / triage / plan / add-service / dr-restore /
+  bootstrap-vps / задача сиблингу). Запускай в начале сессии и после `/clear`.
 - **Planning-first.** Содержательное изменение идёт через план — файл в `.claude/plans/` (skill
   `/plan`); сквозная задача — программа с фазами по репо. Прямая правка — только truly-atomic и
   багфиксы (skill `triage`, RED-first).
@@ -47,10 +47,10 @@ validate / plan / ship. Живого стека локально нет: при�
 **Образы сервисов** — из registry `REGISTRY_HOST` (дефолт `git.stit.tech`); теги — строго в `.env`
 (`<SVC>_TAG`), выкатка — `make bump SVC=<svc> TAG=<tag>`. Из коробки в стеке — `compose/backend.yml`,
 `compose/frontend.yml` (кабинет на `app.${DOMAIN}`, его `/api` — бэкенду) и `compose/site.yml` (сайт на корне
-`${DOMAIN}`); бот добавляется `/add-service`. Handoff-блок
-релиза сервис-репо (у сайта — и строки `AI-BOTS`, `PROXY`) хаб применяет по шагам
-`docs/reference/ecosystem.md § Handoff-блок релиза`. Контракт API — `openapi.json` на теге бэкенда: блок бэкенда для
-потребителей API хаб ведёт фазами в `frontend/` и `mobile/` — до выкатки, если правка ломающая.
+`${DOMAIN}`); бот добавляется `/add-service`. Handoff-блок релиза сервис-репо (у сайта — и строки
+`AI-BOTS`, `PROXY`) хаб применяет по шагам `docs/reference/ecosystem.md § Handoff-блок релиза`.
+Контракт API — `openapi.json` на теге бэкенда: блок бэкенда для потребителей API хаб ведёт фазами в
+`frontend/` и `mobile/` — до выкатки, если правка ломающая.
 **Читает:** `<org>/strategy` (форк `business-strategy-template`) — продуктовый контекст (vision,
 surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 
@@ -73,7 +73,7 @@ surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 | `../frontend` | React SPA (кабинет) | `/release` → образ; здесь `make bump SVC=frontend` |
 | `../site` | Astro SEO-сайт | `/release` → образ; здесь `make bump SVC=site` |
 | `../<bot>` | Telegram-бот | `/release` → образ; здесь `make bump SVC=bot` |
-| `../mobile` | KMP-приложение | только задачи: релиз в магазины — его `/release`, деплой отсюда не касается |
+| `../mobile` | KMP-приложение | только задачи: релиз в магазины — его `/release`, деплой хаба его не касается |
 
 Прямой заход человека в сервис-репо — нормальный режим: репо работает своей обвязкой, последствия
 для хаба приходят INFRA-HANDOFF-блоком. Резолв сиблингов (`<NAME>_REPO_PATH` из `.env.local`,
@@ -192,8 +192,8 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 1. `.env` — `make new-env` (PROJECT_NAME, ENV, DOMAIN, ACME_EMAIL).
 2. `docker-compose.yml` — проверить network names (conflict-free на shared VPS).
 3. `compose/backend.yml` — `environment:` под свой бэкенд по его `.env.example` и handoff релиза (стримы
-   `NATS_JS_STREAM_NAMES`, project-specific `${VAR}` + декларация в `.env.example`); образ уже собран из
-   `REGISTRY_HOST` / `PROJECT_NAME` / `BACKEND_TAG`.
+   `NATS_JS_STREAM_NAMES`, project-specific `${VAR}` + декларация в `.env.example`); строка `image:` уже
+   складывается из `REGISTRY_HOST` / `PROJECT_NAME` / `BACKEND_TAG`.
 4. `configs/traefik/dynamic/` — клиент-специфичные routers/middlewares (опц.).
 
 Инфру под продукт из `<org>/strategy` ведёт `/init-project` (стек + карта сервисов →

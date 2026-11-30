@@ -12,7 +12,7 @@
 папках корня — форки орги sibling-checkout'ами. Из корня ведётся вся работа
 ([`project-root.md`](project-root.md)):
 
-```
+```text
 ~/git/<org>/   ← harness-template (<org>/harness): CLAUDE.md, .claude/, local/
 ├─ strategy/   ← business-strategy-template
 ├─ infra/      ← project-infra-template-compose (этот репо)
@@ -26,7 +26,7 @@
 | Шаблон → форк | Роль |
 |---|---|
 | `harness-template` → `<org>/harness` | корень проекта: карта проекта `CLAUDE.md`, общие настройки сессии, скиллы корня `/init-root` и `/root-status`; отсюда ведётся вся работа |
-| `business-strategy-template` → `<org>/strategy` | design-time source of truth: бизнес, AJTBD, SWOT, карта гипотез, карта процесса-опыта, продукты (vision/surface, interface — карта реализации историй, screens, fsd, слой страницы сайта, дизайн, telegram-bot-flow, mobile, services + domains), ИТ-периметр |
+| `business-strategy-template` → `<org>/strategy` | design-time source of truth: бизнес, AJTBD, SWOT, Карта гипотез, Карта процесса-опыта, продукты (vision/surface, interface — Карта реализации историй, screens, fsd, слой страницы сайта, дизайн, telegram-bot-flow, mobile, services + domains), ИТ-периметр |
 | `project-infra-template-compose` → `<org>/infra` | runtime проекта (docker-compose на VPS) и **хаб**: программы сквозных задач, выкатка тегов (`make bump`) |
 | `go-backend-template` → `<org>/backend` | Go-сервис; в стеке хаба — сервис `backend` из коробки |
 | `spa-frontend-template` → `<org>/frontend` | React SPA (кабинет, всё за логином); в стеке хаба — сервис `frontend` из коробки |
@@ -40,8 +40,8 @@
 иначе случайный push проекта уйдёт в шаблон, а через его зеркало — на GitHub. Заведение ведёт скилл
 корня `/init-root`; как приходят обновления из шаблонов — [`project-root.md`](project-root.md).
 
-Слои методов strategy работают файлами; приложение для них — stit-core-app, одно на все четыре
-метода, в организации `stit-core-app` — проектируется, кода пока нет; канон —
+Слои методов strategy работают файлами. Приложение для них — stit-core-app, одно на все четыре
+метода, в организации `stit-core-app`; оно проектируется, кода пока нет. Канон —
 `business-strategy-template/.claude/rules/method-layers.md`, §4.
 
 Библиотеки не форкаются, а подключаются зависимостью: `golibinfra` — Go-киты для Go-сервисов,
