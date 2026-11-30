@@ -3,16 +3,23 @@
 - **Роль:** хаб проекта (`<org>/infra`). Сквозная задача, которая меняет больше одного репо,
   планируется здесь как программа — `references/program.md`: фазы по репо (их ведёт сессия корня
   проекта — сама или фоновыми агентами), выкатка. Работа самого хаба (compose, configs, ansible, скрипты) — обычный план.
+- **Маршрут задачи:** таблицы «Маршрут задачи» нет — `CLAUDE.md` § Точка входа («Planning-first») и
+  таблица режимов скилла `/smartdev`: содержательное изменение (не truly-atomic: топология,
+  env-контракт, security-sensitive, несколько файлов) — план, сквозная задача — программа;
+  truly-atomic правка — сразу, RED→GREEN; багфикс — `/triage`.
 - **Гейт перед «готово»:** `make check` (validate + doctor + plan-check + project-check); после
   деплоя — `make ps`.
 - **Проверка планов:** `make plan-check` (входит в `make check`; pre-commit проверяет, когда
   меняется `.claude/plans/`).
-- **Сводка планов:** `make status` → `== Plan ==`.
+- **Сводка планов:** `make status` → `== Plan ==` (или `make plan-check A=--summary`).
+- **Коммит плана без кода:** `meta(plan): …` — типы коммитов держит хук `commit-msg`
+  (`CLAUDE.md` § Git workflow).
 - **Типовые проверки шагов:** `make validate` → OK · `make doctor` → OK (локально без `.env` —
   SKIP, это норма) · `make check` → зелёный · после `make ship` — `make ps` → healthy · выкатка
   тега — `make bump SVC=<svc> TAG=<tag>` → `make ps` healthy.
 - **Handoff:** оператору VPS — значения новых `${VAR}` в `.env` по `.env.example`, DNS, доступ к
-  registry; сиблингам — через фазы программы.
+  registry; сиблингам — через фазы программы. Накопителя handoff нет: недоставленное при закрытии
+  плана — в бэклог или новый план.
 - **Разбор падений:** skill `/triage` — сначала воспроизвести падение (RED).
 - **До плана выясни:**
   - скоуп и что не входит; какие сервисы, среды (dev / staging / prod) и профили
