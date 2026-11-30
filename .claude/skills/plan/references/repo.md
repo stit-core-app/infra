@@ -17,6 +17,8 @@
 - **Типовые проверки шагов:** `make validate` → OK · `make doctor` → OK (локально без `.env` —
   SKIP, это норма) · `make check` → зелёный · после `make ship` — `make ps` → healthy · выкатка
   тега — `make bump SVC=<svc> TAG=<tag>` → `make ps` healthy.
+- **Показ результата:** `make validate` и дифф — локального стека нет; после разрешённой выкатки —
+  `make ps`, у кабинета и сайта ещё `make accept SVC=<svc>`. Сам показ ничего не выкатывает.
 - **Handoff:** оператору VPS — значения новых `${VAR}` в `.env` по `.env.example`, DNS, доступ к
   registry; сиблингам — через фазы программы. Накопителя handoff нет: недоставленное при закрытии
   плана — в бэклог или новый план.
