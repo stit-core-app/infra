@@ -101,7 +101,7 @@ EOF
 }
 
 sample_env() {
-  render_env "$DEFAULT_PORT" "/home/user/my projects" 1000 1000 "Имя Фамилия" user@example.com sample sample
+  render_env "$DEFAULT_PORT" "/srv/my projects" 1000 1000 "Имя Фамилия" user@example.com sample sample
 }
 
 is_local() { [ -f .env ] && [ "$(val ENV)" = local ]; }

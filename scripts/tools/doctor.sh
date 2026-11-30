@@ -54,8 +54,8 @@ env_rc=0; env_cap=""
 if [ -f .env ]; then env_cap=$(bash scripts/preflight-env.sh 2>&1); env_rc=$?; fi
 env_skip=".env не читается — см. .env preflight"
 
-# 1. Docker Engine — ключу healthcheck.start_interval (compose/site.yml, compose/frontend.yml)
-#    нужен Engine ≥ 25: на старом движке такой контейнер не создаётся, а плагин compose тех
+# 1. Docker Engine — ключу healthcheck.start_interval (compose/frontend.yml) нужен
+#    Engine ≥ 25: на старом движке такой контейнер не создаётся, а плагин compose тех
 #    лет не разбирает сам файл — тогда красный и compose config ниже.
 if ! command -v docker >/dev/null 2>&1; then
   st "docker engine" SKIP "docker недоступен"

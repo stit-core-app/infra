@@ -13,8 +13,7 @@ services:
     # 3) если cert на сабдомены ещё не выпущен (DNS в процессе), оператор
     #    видит работающий HTTPS на корне и понимает что проблема не в стеке.
     #
-    # Роутер сайта на корне (compose/site.yml) перебивает её приоритетом. При
-    # сайте на корне compose/landing.yml и configs/landing/ прунит /de-template.
+    # Сайта у проекта нет, корень держит эта заглушка.
     volumes:
       - ./configs/landing:/usr/share/nginx/html:ro
     networks:

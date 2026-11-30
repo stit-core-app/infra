@@ -3,8 +3,8 @@ kind: init-project-journey
 ---
 
 ## Текущий этап
-4 — Развёртывание (`/de-template`). `stack.md` и `services/{backend,frontend,db}.md` — stable (решение
-владельца), `make project-check` зелёный.
+4 — Развёртывание (`/de-template`), частично: что сделано и что ждёт — `.claude/skills/de-template/state/de-template.md`.
+`stack.md` и `services/{backend,frontend,db}.md` — stable (решение владельца), `make project-check` зелёный.
 
 ## Открытые вопросы
 - Где агент берёт пароль приложения — `.claude/skills/service-deep-dive/state/services/backend.md`.

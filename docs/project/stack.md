@@ -105,8 +105,8 @@ edge, кабинет. Локальная установка журнала до�
 
 ## Generates
 
-- `COMPOSE_PROFILES` — выводится из Service map (subtype + hosting). Фрагмент `compose/site.yml`
-  (сайта в карте нет) прунит `/de-template`; `storage` с бэкапом остаётся для пути на сервер (Backup).
+- `COMPOSE_PROFILES` — выводится из Service map (subtype + hosting). Сайта в карте нет, и его фрагмента
+  в `compose/` тоже; `storage` с бэкапом остаётся для пути на сервер (Backup).
 - `configs/traefik/dynamic/*` — без изменений: роутеров и middleware сверх шаблона на сервере нет.
 - Локальная установка: `compose.local.yml`, `configs/traefik/local/` (вход), `scripts/local.sh`
   (`make up`, `make down`); её ключи `.env` (`LOCAL_*`, секреты, `ENV=local`) пишет первый запуск.
