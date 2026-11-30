@@ -1,127 +1,157 @@
 <div align="center">
 
-# project-infra-template-compose
+# infra
 
-### Проектная VPS-инфра одним docker-compose стеком
+### Установка и выкатка stit-core-app — приложения для карт методов stit
 
-IaC-шаблон проектной инфры: один форк = один проект = один VPS на среду. Edge,
-Postgres, MinIO, backend, кабинет, индексируемый сайт, backup — декларативно,
-секреты в `.env` на VPS. Форк → `<org>/infra`, разворот за день.
+Кабинет, в котором смотрят и правят карты методов stit, его бэкенд и база — одним стеком Docker
+Compose. На компьютер он ставится одной командой, тот же стек разворачивается и на сервере.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
-[![Часть stit](https://img.shields.io/badge/stit-открытые_шаблоны-6366f1)](https://github.com/stit-core)
 [![Stack](https://img.shields.io/badge/stack-Docker_Compose-0ea5e9)](#что-внутри)
-[![Edge](https://img.shields.io/badge/edge-Traefik_v3_%2B_CrowdSec-22c55e)](#что-внутри)
-[![Secrets](https://img.shields.io/badge/secrets-plain_.env-000000)](#принципы)
 
 </div>
 
-> Разработка идёт в приватном Gitea (`git.stit.tech/stit-core/project-infra-template-compose`), публичное зеркало — [github.com/stit-core/project-infra-template-compose](https://github.com/stit-core/project-infra-template-compose). Как с ним работать вне инфраструктуры stit — в [профиле stit-core](https://github.com/stit-core).
-
 ---
 
-## Место в экосистеме
+## Установка
 
-```text
-~/git/<org>/                        корень проекта из harness-template: CLAUDE.md — карта проекта,
-│                                   отсюда ведётся работа
-├─ strategy/                        design-time SoT: продукт, UX и макет, домены — проектируется первым
-├─ infra/   ← вы здесь              хаб: программы сквозных задач, выкатка тегов (make bump);
-│                                   один VPS на среду
-├─ backend/ frontend/ site/ <bot>/  образ в registry своим /release → выкатка через infra
-└─ mobile/                          релиз — в магазины
+Приложение ставится один раз на компьютер и работает только на нём: адрес — `http://localhost:8800`,
+с других устройств он не виден. Инструкция — для Linux; что проверено, а что нет — [ниже](#что-проверено).
+
+**Что нужно:**
+
+- Docker Engine 25 или новее с плагином Compose 2.24.4 или новее (`docker version`,
+  `docker compose version`). Ваш пользователь должен запускать Docker без `sudo` — обычно для этого
+  его добавляют в группу `docker`. Режимы rootless и userns-remap не подходят.
+- `make` и `git`. Имя и почта из вашего git подписывают коммиты приложения в стратегиях; нет их —
+  первый запуск спросит.
+- Chrome или Firefox.
+
+**Поставить:**
+
+```bash
+git clone https://github.com/stit-core-app/infra ~/stit-app
+cd ~/stit-app
+make up
 ```
 
-Корень проекта `~/git/<org>/` заводится из шаблона корня `harness-template`; форки одной орги лежат
-в нём, и работа ведётся из корня: одна сессия Claude Code работает в каждом репо его скиллами, карта
-проекта — корневой `CLAUDE.md` ([`docs/reference/project-root.md`](docs/reference/project-root.md)).
-Проект проектируется до кода — в `<org>/strategy` (форк
-[`business-strategy-template`](https://github.com/stit-core/business-strategy-template)): от
-продукта и облика через макет и FSD-карту к доменам, сервисам и ИТ-периметру. Карта всех репо,
-операционный флоу и контракты — [`docs/reference/ecosystem.md`](docs/reference/ecosystem.md).
+Первый запуск задаёт три вопроса:
+
+1. **Папка с проектами** — где лежат стратегии заказчиков, например `~/git`. Приложение получает её
+   целиком, на запись и по тому же пути. Вся домашняя папка не подойдёт: в ней ключи и пароли.
+2. **Логин** — ваша почта. Писем приложение не шлёт.
+3. **Пароль** — от 8 символов. Он нигде не записывается, в базе лежит только его хэш: запомните его
+   или сохраните в менеджере паролей.
+
+Дальше `make up` сам создаёт секреты, скачивает образы, поднимает стек и заводит учётную запись.
+Порт 8800 занят — выберите другой: `LOCAL_PORT=8801 make up`.
+
+**Ставит агент.** Папку он передаёт сам: `LOCAL_PROJECTS_DIR=~/git make up`. Логин и пароль введите
+сами: ещё раз запустите `make up` в терминале.
+
+## Первые шаги
+
+1. Откройте `http://localhost:8800` в Chrome или Firefox. Нужен именно `localhost`: по `127.0.0.1` и
+   другим именам приложение не отвечает.
+2. Войдите с логином и паролем из первого запуска.
+3. Попросите агента подключить проект: ему нужен полный путь к форку стратегии заказчика. Форк должен
+   лежать в папке с проектами.
+
+## Каждый день
+
+| Команда | Что делает |
+|---|---|
+| `make up` | поднимает приложение, без вопросов |
+| `make down` | останавливает, база остаётся |
+| `make ps` | показывает, что запущено |
+| `make logs SVC=backend` | последние строки лога сервиса |
+| `make doctor` | проверяет установку: настройки, права, папку с проектами |
+
+- **После перезагрузки** запущенное приложение поднимается вместе с Docker.
+- **Обновить:** `git pull`, затем `make up`. Версии образов закреплены в `compose.local.yml`, миграции
+  базы проходят до старта бэкенда.
+- **Сменить порт:** поправьте `LOCAL_PORT` в `.env` и запустите `make up`.
+
+## Безопасность и данные
+
+- Наружу открыт один порт, и только на `127.0.0.1`. Вход принимает только адрес `localhost`: страница
+  из интернета под чужим именем до приложения не дойдёт. У базы и шины портов наружу нет.
+- Секреты лежат в `.env` этой папки с правами 600; в git файла нет.
+- Бэкенд читает и пишет папку с проектами от вашего имени (UID и GID) и коммитит под вашими именем и
+  почтой. Ключей от ваших репозиториев у него нет: `push` и `pull` делаете вы или агент.
+- Порты одного адреса браузер для cookie не различает: cookie входа он может отправить и другому
+  серверу на `localhost`. Не запускайте рядом программы, которым не доверяете.
+- **Бэкапа базы нет**, и он не нужен: источник истины — файлы в git стратегий, база собирается из них.
+  Вместе с базой пропадают подключения проектов, учётная запись и отметки последней записи.
+
+### Если потерялся `.env`
+
+В `.env` лежит пароль базы, без него прежняя база не откроется. `make up` в папке без `.env` это
+замечает и останавливается. Есть копия `.env` — верните её. Нет — уберите прежнюю установку и
+поставьте приложение заново. Вторая команда удаляет базу и очередь событий **без возврата**:
+
+```bash
+docker compose -p stit-core-app down
+docker volume rm stit-core-app_postgres-data stit-core-app_nats-data
+make up
+```
+
+## Что проверено
+
+| Что | Как |
+|---|---|
+| Модель стека собирается, все её ключи есть в `.env`, версии образов закреплены | `make validate` |
+| Порт только на `127.0.0.1`, имена и сети проекта, папка с проектами по своему пути | итог `docker compose config` |
+| Вопросы первого запуска, права `.env`, отказы и повторные запуски | прогон на Linux с подставными `docker` и `git` |
+
+Не проверено: живой запуск с образами приложения (подъём, вход, запись в стратегию), обновление с
+миграциями, macOS и Windows (WSL2), Safari, Podman и Colima. Rootless Docker не поддержан:
+`make up` на нём останавливается.
 
 ## Что внутри
 
-| Слой | Что | Активация |
-|---|---|---|
-| **Edge** | Traefik v3 + CrowdSec — HTTP-01 LE, WAF, IP-bans, журнал доступа, allowlist поисковых и ИИ-ботов | always-on |
-| **Landing** | заглушка корня `${DOMAIN}` под LE-cert до первого деплоя сайта | always-on |
-| **DB** | Postgres 17 | profile `postgres` |
-| **Storage** | Silo — форк MinIO (S3 + Console) | profile `storage` |
-| **Backup** | restic + pg_dumpall + crond (alpine), daily → restic-репо | profile `storage` |
-| **App** | backend, образ из registry (`REGISTRY_HOST`, дефолт `git.stit.tech`); миграции — init-контейнером, шина — NATS с JetStream | profile `backend` |
-| **Cabinet** | кабинет `<org>/frontend` на `app.${DOMAIN}`, его `/api` — бэкенду (один origin) — `compose/frontend.yml`; приёмка — `make accept SVC=frontend` | profile `frontend` |
-| **Site** | индексируемый сайт `<org>/site` на корне `${DOMAIN}` (`www` → корень) — `compose/site.yml`; приёмка — `make accept SVC=site` | profile `site` |
+| Сервис | Что | На компьютере | На сервере |
+|---|---|---|---|
+| `traefik` | вход | только `127.0.0.1`, http, маршруты файлом | Let's Encrypt, CrowdSec |
+| `frontend` | кабинет | `http://localhost:8800` | `app.<домен>` |
+| `backend`, `backend-migrate` | API и миграции базы | `/api` адреса кабинета | `/api` адреса кабинета и `api.<домен>` |
+| `postgres` | база Postgres 17 | без бэкапа | бэкап restic, профиль `storage` |
+| `nats` | шина событий бэкенда | есть | есть |
+| `crowdsec`, `landing` | защита входа и заглушка корня | нет | есть |
 
-Always-on поднимается на identity + ACME из `.env`; остальное — opt-in через
-`COMPOSE_PROFILES`, по мере заполнения их секций секретов в `.env`. Дефолт — single-host;
-Postgres / MinIO можно вынести на отдельные хосты (split) — см.
-[`docs/reference/architecture.md`](docs/reference/architecture.md).
+Стек — фрагменты `compose/*.yml` и общие сети и тома `docker-compose.yml`. Локальная установка берёт
+из них свои фрагменты и накладывает `compose.local.yml`, список — в `scripts/local.sh`. Её среда
+называется `ENV=local`: вербы сервера (`make deploy`, `make bump`, бэкап) в такой папке отказывают.
 
-## Быстрый старт
+## На сервере
 
-Полный путь (доступ к registry → bootstrap VPS → профили → `/init-project`) —
-**[`docs/getting-started.md`](docs/getting-started.md)**. Коротко, три шага:
+Сервер — отдельная среда на своём VPS: вход с Let's Encrypt и CrowdSec, секреты в `.env` на сервере,
+теги образов — `make bump`. Путь от чистого VPS до работающего стека —
+[`docs/getting-started.md`](docs/getting-started.md), сбои и восстановление —
+[`docs/reference/runbook.md`](docs/reference/runbook.md).
 
-**1. Форк и доступ к registry** (один раз на проект): `Use this template` → `<org>/infra`,
-клон в корень проекта (`~/git/<org>/infra`); Gitea-аккаунт с PAT, которым VPS будет пуллить образы
-сервисов.
+## Разработка
 
-**2. Bootstrap VPS** (один VPS на среду): поднять чистый VPS и завести identity:
-```bash
-cp ansible/inventory.example.ini ansible/inventory.ini   # host/IP (gitignored)
-ansible-galaxy collection install -r ansible/requirements.yml
-ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml
-# на VPS, в /opt/<p>-infra:
-PROJECT_NAME=acme ENV=prod DOMAIN=acme.com ACME_EMAIL=ops@acme.com \
-  make new-env                   # .env (chmod 600) — единственный источник секретов
+Репо — хаб проекта: отсюда идёт выкатка, здесь живут программы задач на несколько репо. Репо проекта
+лежат рядом в его корне, работа ведётся оттуда.
+
+```text
+stit-core-app/strategy              проектирование: продукт, экраны, домены, сервисы
+stit-core-app/backend, frontend     код и образы
+stit-core-app/infra  ← вы здесь     установка и выкатка
 ```
-
-**3. Первый деплой** (с рабочей станции оператора):
-```bash
-make ship        # check + push + (на main) ssh-deploy. На чистом дереве MSG не нужен.
-```
-Минимальный стек (traefik / crowdsec / landing) живёт сразу. Дальше — активация профилей: допиши
-переменные профиля (см. `.env.example`) в `.env` на VPS и добавь профиль в `COMPOSE_PROFILES`.
-Движки (`postgres`, `storage`) поднимает `make ship`; бэкенд, кабинет и сайт — тегом:
-`make bump SVC=backend|frontend|site TAG=vX.Y.Z`, у кабинета и сайта затем приёмка —
-`make accept SVC=frontend` / `make accept SVC=site` (первый релиз на среде —
-[`docs/reference/ecosystem.md`](docs/reference/ecosystem.md)).
-
-## Принципы
-
-- **Конфиг → код.** Всё декларативно в `compose/*.yml` и `configs/`. Нет «только на сервере».
-- **Всё в .env.** Один файл на VPS (chmod 600, gitignored) — identity, ACME,
-  image-теги, секреты профилей. Оператор заполняет и ротирует руками.
-- **Multi-env физически.** Один шаблон, N VPS, у каждого свой `ENV` и свой `.env`.
-- **Lazy stack.** Минимальный стек без секретов профилей; profiled-сервисы — по мере заполнения `.env`.
-- **Локальный CI.** Образы сервисов собирает и пушит их репо (`/release`); `make ship` пушит код инфры + ssh-деплоит, `make bump` выкатывает тег.
-
-## Контракты
-
-- **Registry** — образы сервисов тянутся из `REGISTRY_HOST` (дефолт `git.stit.tech`); тег —
-  `<SVC>_TAG` в `.env`, выкатка — `make bump SVC=<svc> TAG=<tag>`.
-- **API** — `openapi.json` на теге бэкенда; кабинет ходит в API по `/api` своего адреса (один origin),
-  остальные клиенты — по `api.<домен>` ([`docs/reference/ecosystem.md`](docs/reference/ecosystem.md)).
-- **`.env`-контракт и multi-env** — [`.claude/rules/multi-env.md`](.claude/rules/multi-env.md).
-- **Restore из backup'а** — `make restore-pg SNAPSHOT=latest`
-  ([`docs/reference/runbook.md`](docs/reference/runbook.md)).
-
-## Навигация
 
 | Куда | Зачем |
 |---|---|
-| [`docs/getting-started.md`](docs/getting-started.md) | путь от форка до работающего VPS |
-| [`docs/reference/`](docs/reference/) | архитектура · экосистема · корень проекта · runbook/DR |
-| [`CLAUDE.md`](CLAUDE.md) | точка входа для агента (ядро + роутер); дневной флоу — `/smartdev` |
-| `make help` | полный словарь команд |
+| [`docs/project/`](docs/project/README.md) | стек проекта и его сервисы |
+| [`docs/reference/`](docs/reference/) | архитектура, экосистема репо, корень проекта, runbook |
+| [`CLAUDE.md`](CLAUDE.md) | точка входа для агента, дневной флоу — `/smartdev` |
+| `make help` | все команды; гейт перед коммитом — `make check` |
 
-## Часть экосистемы stit
-
-Это один из открытых шаблонов stit (Apache-2.0) — фундамент «-1 уровня»,
-берите бесплатно и владейте. Карта всех шаблонов и точка входа —
-**[витрина stit](https://github.com/stit-core)**. Нужна
-команда, стандарт или поддержка — **[пишите в Telegram @gommgo](https://t.me/gommgo)**.
+Основа репо — шаблон
+[`project-infra-template-compose`](https://github.com/stit-core/project-infra-template-compose) из
+[открытых шаблонов stit](https://github.com/stit-core).
 
 ## Лицензия
 
