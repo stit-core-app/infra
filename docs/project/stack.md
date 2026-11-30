@@ -2,7 +2,7 @@
 id: project.stack
 kind: stack
 name: stack
-status: draft
+status: stable
 ---
 
 # Stack — инфра stit-core-app
@@ -39,12 +39,18 @@ Cross-cutting инфры stit-core-app + **карта сервисов** (авт
 
 ## Edge
 
-Traefik v3 + CrowdSec — фундамент шаблона без кастомных роутеров и middleware:
+Сервер — Traefik v3 + CrowdSec, фундамент шаблона без кастомных роутеров и middleware:
 
 - `app.${DOMAIN}` — `crowdsec@file`, `rate-limit@file`, `secure-headers@file`, `retry@file`; только
   `GET` и `HEAD` — кабинету;
 - `/api` адреса кабинета — `crowdsec@file`, `secure-headers@file`, `rate-limit@file`, сервис `backend`;
 - `api.${DOMAIN}` — `crowdsec@file`, `secure-headers@file`, `rate-limit@file`.
+
+Локальная установка — тот же Traefik со своим конфигом `configs/traefik/local/`: один вход `web` по
+http, порт публикуется только на `127.0.0.1:${LOCAL_PORT}`; Let's Encrypt, CrowdSec, плагин bouncer,
+журнал доступа и docker-сокет не нужны — роутеры описаны файлом. Правило — ``Host(`localhost`)``:
+`/api` и его подпути — бэкенду, `GET` и `HEAD` остального — кабинету; заголовки — `local-headers`
+(без HSTS: вход без TLS).
 
 Allowlist ИИ-ботов (`ai-bots.sources`) не нужен: индексируемого сайта нет, кабинет и API — за входом.
 
@@ -57,39 +63,58 @@ Single-host: всё на одном хосте. Сети шаблона — `pro
 - `backend` — `proxy` и `backend-net`;
 - `postgres`, `nats`, `backend-migrate` — только `backend-net`, без портов наружу.
 
+На сервере имена сетей — шаблона: `proxy` и `backend-net`, один проект на VPS. У локальной установки
+компьютер общий с другими стеками: сети, контейнеры и проект compose названы по `PROJECT_NAME` —
+`stit-core-app-proxy`, `stit-core-app-backend-net`, `stit-core-app-<сервис>` (`compose.local.yml`).
+
 ## Backup
 
-Бэкап базы не включаем: профиль `storage` (restic + MinIO) в карте не нужен. Источник истины данных
-приложения — выгрузка слоёв в репо стратегии заказчика (git): база собирается из неё заново. С базой
-теряются подключения проектов, учётная запись, отметки последней записи и машинные находки без
-решения — их возвращают повторный вход и проверка утилитой слоя. Пересмотр — когда в базе появятся
-данные, которых нет в выгрузке, или приложение встанет на сервер для нескольких пользователей.
+- **Локальная установка — без бэкапа базы.** Источник истины данных приложения — выгрузка слоёв в
+  репо стратегии заказчика (git): база собирается из неё заново. С базой теряются подключения
+  проектов, учётная запись, отметки последней записи и машинные находки без решения — их возвращают
+  повторный `make up` и проверка утилитой слоя. Пересмотр — когда в базе появятся данные, которых
+  нет в выгрузке.
+- **Сервер — бэкап шаблона.** Профиль `storage` (restic + pg_dumpall, репо restic в MinIO или
+  внешнем S3; роль `storage` в `scripts/deploy.sh`) остаётся в форке для пути на сервер: серверов
+  может быть несколько по ролям, в том числе под бэкапы. Включается с серверной средой: секция
+  `storage` в `.env` на VPS, `RESTIC_PASSWORD` — копией вне сервера.
 
 ## Observability
 
-Сверх фундамента ничего: логи — `docker logs`, журнал доступа Traefik — `/var/log/traefik/access.log`
-(его читает CrowdSec). Смок `make status` — хост, контейнеры, edge, кабинет (liveness, `/` через edge,
-API кабинета). Метрик и трейсов нет: телеметрия бэкенда выключена (`OTEL_SDK_DISABLED`), коллектора
-в стеке нет.
+Сверх фундамента ничего: логи — `docker logs` (`make logs SVC=<сервис>`). Сервер — журнал доступа
+Traefik `/var/log/traefik/access.log` (его читает CrowdSec) и смок `make status`: хост, контейнеры,
+edge, кабинет. Локальная установка журнала доступа не пишет, её состояние — `make ps` и `make doctor`.
+Метрик и трейсов нет: телеметрия бэкенда выключена (`OTEL_SDK_DISABLED`), коллектора в стеке нет.
 
 ## Environments
 
-- **Локальная установка** — основная среда: одна на компьютер аналитика, один пользователь, те же
-  образы и compose-файлы. Вход слушает только 127.0.0.1, без Let's Encrypt, CrowdSec и заглушки
-  корня; `/api` — бэкенду, остальное — кабинету. Первый `make up` спрашивает папку проектов, логин и
-  пароль и сам создаёт секреты. Это отход от фундамента шаблона: стек шаблона живёт на VPS.
+- **Локальная установка (`ENV=local`)** — основная среда: одна на компьютер, один пользователь, те же
+  образы и фрагменты `compose/` плюс `compose.local.yml`. Сервисы — `traefik`, `postgres`, `nats`,
+  `backend` с `backend-migrate`, `frontend`; CrowdSec и заглушки корня нет. Адрес —
+  `http://localhost:${LOCAL_PORT}`, его же бэкенд сверяет с `Origin` (`HTTP_CORS_ORIGINS`); браузеры —
+  Chrome и Firefox: cookie входа с `Secure` они принимают и на localhost, Safari не проверен.
+  `ENV=local` — имя среды для compose и проверок этого репо, бэкенду идёт `APP_ENV=prod`.
+  `make up` при первом запуске спрашивает папку проектов, логин и пароль, создаёт `.env` (права 600)
+  с секретами, именем и почтой git человека и заводит учётную запись (`seed-admin` бэкенда); дальше
+  только поднимает стек. Пароль не хранится: в базе — его хэш. `make down` останавливает, база
+  остаётся. Папка проектов монтируется в бэкенд по тому же пути, что у человека, бэкенд работает от
+  его UID и GID. Образы — версии установки: теги закреплены в `compose.local.yml`, обновление —
+  новая версия репо и `make up`.
 - **Серверная среда** — когда проект разворачивают на сервере студии или заказчика: свой VPS на
-  `ENV`, домен и сертификаты — по Domains, секреты профилей — в `.env` на VPS.
+  `ENV`, домен и сертификаты — по Domains, секреты профилей — в `.env` на VPS, теги — `make bump`.
 
 ## Generates
 
-- `COMPOSE_PROFILES` — выводится из Service map (subtype + hosting); фрагменты и секции
-  `.env.example` профилей без строки в карте (`site`, `storage` с бэкапом) прунит `/de-template`.
-- `configs/traefik/dynamic/*` — без изменений: роутеров и middleware сверх шаблона нет.
-- `DOMAIN` в `.env.example` — образцовое значение шаблона; значение среды — `make new-env` на VPS.
+- `COMPOSE_PROFILES` — выводится из Service map (subtype + hosting). Фрагмент `compose/site.yml`
+  (сайта в карте нет) прунит `/de-template`; `storage` с бэкапом остаётся для пути на сервер (Backup).
+- `configs/traefik/dynamic/*` — без изменений: роутеров и middleware сверх шаблона на сервере нет.
+- Локальная установка: `compose.local.yml`, `configs/traefik/local/` (вход), `scripts/local.sh`
+  (`make up`, `make down`); её ключи `.env` (`LOCAL_*`, секреты, `ENV=local`) пишет первый запуск.
+- `DOMAIN` в `.env.example` — образцовое значение шаблона; значение среды — `make new-env` на VPS,
+  у локальной установки — `localhost`.
 - ACME next-step: `ACME_EMAIL` / `ACME_CASERVER` в `.env` на VPS серверной среды.
 - `REGISTRY_HOST` — реестр образов GitHub (GHCR), образы amd64 и arm64: `ghcr.io/stit-core-app/<svc>`
   при `PROJECT_NAME=stit-core-app`.
 - Строки с образом сервис-репо (`backend`, `frontend`): cross-repo next-step — форки
-  `stit-core-app/backend` и `stit-core-app/frontend`, их `/release`, первый тег — `make bump`,
-  бэкенд раньше кабинета.
+  `stit-core-app/backend` и `stit-core-app/frontend`, их `/release`, первый тег — `make bump` на
+  сервере и строка образа в `compose.local.yml` у локальной установки, бэкенд раньше кабинета.

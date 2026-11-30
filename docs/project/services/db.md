@@ -4,7 +4,7 @@ kind: service
 subtype: datastore
 hosting: here
 name: db
-status: draft
+status: stable
 ---
 
 # Service — db
@@ -18,15 +18,17 @@ here — движок в этом репо: Postgres, профиль `postgres` 
 ## Identity
 
 - Образ — движок с закреплённой версией `postgres:17.9-alpine`.
-- `container_name: postgres`, healthcheck — `pg_isready` по `POSTGRES_USER` и `POSTGRES_DB`.
-- Том `postgres-data`; конфиг `configs/postgres/postgresql.conf`, первичная инициализация —
+- `container_name: postgres` (локально — `stit-core-app-postgres`), healthcheck — `pg_isready` по
+  `POSTGRES_USER` и `POSTGRES_DB`.
+- Том `postgres-data` (локально — `stit-core-app_postgres-data`); конфиг `configs/postgres/postgresql.conf`, первичная инициализация —
   `configs/postgres/init.sql`.
 - Сеть — только `backend-net`, порт наружу не публикуется.
 
 ## Secrets
 
 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` — секция профиля `postgres` в `.env.example`;
-значения — в `.env` среды, в git не попадают.
+значения — в `.env` среды, в git не попадают. У локальной установки их создаёт первый `make up`;
+пароль записан и в самой базе, правка одного `.env` его не меняет.
 
 ## Route
 
@@ -36,4 +38,5 @@ _internal_ — только `backend-net`, порт 5432; клиент — `back
 
 - `COMPOSE_PROFILES += postgres` (datastore postgres).
 - `compose/postgres.yml`, `configs/postgres/` и секция `postgres` в `.env.example` — keep.
-- Бэкап базы не включается: профиль `storage` с restic не выводится (политика — `stack § Backup`).
+- Бэкап: у локальной установки его нет — база собирается из git стратегии. Профиль `storage` с restic
+  остаётся в форке для сервера (политика — `stack § Backup`).
