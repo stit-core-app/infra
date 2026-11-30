@@ -34,3 +34,6 @@
   `<org>/strategy`») и шаг `WHO` handoff называют, что кабинет берёт, а не его команды: синхронизацию снимка strategy
   и копии `openapi.json`, ворота `/release`, строки `STRATEGY` и `API` handoff кабинета вводят фазы P3, P6 и P7
   программы `audit-program` в `spa-frontend-template`. Триггер: закрыты P6 и P7 SPA.
+- **mobile-seams** — стыки `mobile-template` с остальными шаблонами: общий `/plan` (`make kin-diff` в mobile печатает
+  WARN), заголовок handoff по канону, пути `/api/v1`, `openapi.yaml` вместо `openapi.json`, `Origin` в cookie-режиме
+  клиента, порядок prune и `/scaffold`. Триггер: машина с JDK 21 и Swift 6.4 — без них push mobile не проходит гейт.
