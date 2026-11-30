@@ -40,9 +40,9 @@
 иначе случайный push проекта уйдёт в шаблон, а через его зеркало — на GitHub. Заведение ведёт скилл
 корня `/init-root`; как приходят обновления из шаблонов — [`project-root.md`](project-root.md).
 
-У слоёв методов strategy есть свои приложения — организации `xpm-app` (карта процесса-опыта),
-`hypothesis-map-app` (карта гипотез), `lswot-app` (LinkedSWOT) и `sim-app` (карта реализации историй);
-канон — `business-strategy-template/.claude/rules/method-layers.md`, §4.
+Слои методов strategy работают файлами; приложение для них — stit-core-app, одно на все четыре
+метода, в организации `stit-core-app` — проектируется, кода пока нет; канон —
+`business-strategy-template/.claude/rules/method-layers.md`, §4.
 
 Библиотеки не форкаются, а подключаются зависимостью: `golibinfra` — Go-киты для Go-сервисов,
 `pylibinfra` — Python-киты (потребитель — `telegram-bot-template`). Итого 8 шаблонов + 2 библиотеки.
