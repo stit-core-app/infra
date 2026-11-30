@@ -38,7 +38,13 @@ live-проверок `make doctor` без `.env` — норма, не паде�
 1. Gitea (`https://git.stit.tech`) → `stit-core/project-infra-template-compose` →
    **Use this template** → `<org>/infra`.
 2. В корне проекта (заведён из шаблона корня `harness-template` — `docs/reference/project-root.md`):
-   `cd ~/git/<org> && git clone git@git.stit.tech:<org>/infra.git && cd infra`.
+   `cd ~/git/<org> && git clone git@git.stit.tech:<org>/infra.git && cd infra`. Remote шаблона — без
+   его тегов, push в него закрыт: иначе случайный push проекта уйдёт в шаблон, а через его зеркало — на
+   GitHub.
+   ```bash
+   git remote add --no-tags template git@git.stit.tech:stit-core/project-infra-template-compose.git
+   git remote set-url --push template no_push
+   ```
 3. `make setup` — ставит git-хуки (commit-msg, pre-commit на `.claude/plans/` + `docs/project/`)
    и PyYAML для frontmatter-проверки.
 
