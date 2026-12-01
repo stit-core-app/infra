@@ -1,8 +1,8 @@
-# project-infra-template-compose — гайд для агентов
+# stit-core-app/infra — гайд для агентов
 
-Шаблон проектной инфры stit: docker-compose стек одного VPS на клиентский
-проект. Edge (Traefik v3 + CrowdSec) + Postgres + MinIO + backend + кабинет + сайт + backup.
-Копируется в `<client-org>/infra`, адаптируется под домен/стек.
+Инфра stit-core-app — приложения для карт методов stit: стек Docker Compose из входа (Traefik v3),
+Postgres, NATS, бэкенда и кабинета. Основная среда — локальная установка на компьютере человека
+(`make up`); серверная — свой VPS, там ещё CrowdSec, MinIO и бэкап.
 
 Этот файл — **always-on ядро + роутер**: здесь только то, что должно быть в контексте всегда
 (точка входа, где запускается, жёсткие границы) и карта, куда идти за остальным. Система слоится так:
@@ -30,8 +30,13 @@
 
 ## Где это запускается
 
-Репо живёт на **рабочей станции оператора** в корне проекта (`~/git/<org>/infra`) — authoring /
-validate / plan / ship. Живого стека локально нет: приложения и контейнеры — на удалённом VPS
+**Локальная установка** — отдельный клон у человека (обычно `~/stit-app`), одна на компьютер. Её
+`.env` с `ENV=local` создаёт первый `make up`; `ps`, `logs`, `restart`, `recreate` и `migrate` работают
+там с её стеком, вербы сервера отказывают. Как ставить — `README.md`, как устроена —
+`.claude/rules/multi-env.md § Локальная установка`.
+
+**Хаб** — этот репо на **рабочей станции оператора** в корне проекта (`~/git/<org>/infra`): authoring /
+validate / plan / ship. `make up` в нём не запускаем, стека здесь нет. Серверный стек — на удалённом VPS
 (один VPS = одна среда). `make ship` пушит и триггерит remote `deploy.sh` по SSH. Ops на VPS
 (`ps`/`logs`/`deploy`/`restart`) — через `scripts/tools/ssh.sh` (connection из `.env.local`, fallback
 `ansible/inventory.ini`). Локально `make validate` собирает модель стека на образцовом env из `.env.example` при
@@ -45,10 +50,10 @@ validate / plan / ship. Живого стека локально нет: при�
 папки (этот — `infra/`, соседи — sibling-checkout'ы `../<name>`), карта проекта — корневой `CLAUDE.md`
 (`docs/reference/project-root.md`). Карта репо, флоу и контракты — канон `docs/reference/ecosystem.md`.
 **Образы сервисов** — из registry `REGISTRY_HOST` (дефолт `git.stit.tech`); теги — строго в `.env`
-(`<SVC>_TAG`), выкатка — `make bump SVC=<svc> TAG=<tag>`. Из коробки в стеке — `compose/backend.yml`,
-`compose/frontend.yml` (кабинет на `app.${DOMAIN}`, его `/api` — бэкенду) и `compose/site.yml` (сайт на корне
-`${DOMAIN}`); бот добавляется `/add-service`. Handoff-блок релиза сервис-репо (у сайта — и строки
-`AI-BOTS`, `PROXY`) хаб применяет по шагам `docs/reference/ecosystem.md § Handoff-блок релиза`.
+(`<SVC>_TAG`), выкатка — `make bump SVC=<svc> TAG=<tag>`; у локальной установки образы с тегом — в
+`compose.local.yml`. В стеке — `compose/backend.yml` и `compose/frontend.yml` (кабинет на `app.${DOMAIN}`,
+его `/api` — бэкенду). Handoff-блок релиза сервис-репо хаб применяет по шагам
+`docs/reference/ecosystem.md § Handoff-блок релиза`.
 Контракт API — `openapi.json` на теге бэкенда: блок бэкенда для потребителей API хаб ведёт фазами в
 `frontend/` и `mobile/` — до выкатки, если правка ломающая.
 **Читает:** `<org>/strategy` (форк `business-strategy-template`) — продуктовый контекст (vision,
@@ -88,14 +93,14 @@ surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 | App | Backend (`${REGISTRY_HOST}/${PROJECT_NAME}/backend`) и init-контейнер его миграций | `compose/backend.yml` |
 | Bus | NATS с JetStream — шина событий бэкенда, идёт его профилем | `compose/nats.yml` |
 | Cabinet | Кабинет (`${REGISTRY_HOST}/${PROJECT_NAME}/frontend`) на `app.${DOMAIN}`, `/api` того же адреса — бэкенду | `compose/frontend.yml` |
-| Site | Индексируемый сайт (`${REGISTRY_HOST}/${PROJECT_NAME}/site`) на корне `${DOMAIN}`, `www` → корень | `compose/site.yml` |
 | Storage | Silo — форк MinIO (S3 + Console) на `s3.${DOMAIN}` / `minio.${DOMAIN}` | `compose/minio.yml` |
 | Backup | restic + pg_dumpall + crond в alpine, пишет в `$RESTIC_REPOSITORY` | `compose/backup.yml`, `containers/backup/` |
+| Local | Локальная установка: модель, вход на `127.0.0.1` и первый запуск | `compose.local.yml`, `configs/traefik/local/`, `scripts/local.sh` |
 
-Always-on (traefik / crowdsec / landing — заглушка корня до первого деплоя сайта) поднимается на
-identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend` / `frontend` / `site` — opt-in через
+На сервере always-on (traefik / crowdsec / landing — заглушка корня) поднимается на identity + ACME из
+`.env`. `postgres` / `storage` (minio + backup) / `backend` / `frontend` — opt-in через
 `COMPOSE_PROFILES`, активируются после заполнения их секций секретов в `.env` (единственный источник
-секретов, живёт только на VPS); `backend`, `frontend` и `site` — ещё и первым тегом: `make bump`.
+секретов среды); `backend` и `frontend` — ещё и первым тегом: `make bump`.
 Сети: `proxy` (наружу), `backend-net` (internal). См. `.claude/rules/multi-env.md` +
 `docs/reference/architecture.md`.
 
@@ -106,6 +111,7 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 
 | Группа | Верб | Что |
 |---|---|---|
+| LOCAL | `up` / `down` | локальная установка: первый `make up` спрашивает папку проектов, логин и пароль, создаёт `.env` и учётную запись, дальше поднимает стек / остановить, база остаётся |
 | LOOP | `validate` / `doctor` / `check` | syntax+tpl+.env coverage / live preflight / validate+doctor+plan-check+project-check |
 | SHIP | `ship MSG="..."` | commit + check + push + (на main) ssh-deploy. Канон |
 | | `deploy` / `render` | server-side: git pull → render → compose up --wait / envsubst для `*.tpl` |
@@ -153,7 +159,8 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
 - **Каждый сервис имеет** `restart`, `healthcheck`, `container_name`, явный `networks`.
 - **Public сервисы** в `proxy` сети + Traefik labels с `crowdsec@file` middleware.
 - **Comments — только когда WHY неочевидно.** Не пересказывай YAML.
-- **Любой `${VAR}`** в compose/configs обязан быть в `.env.example` с комментарием как сгенерировать.
+- **Любой `${VAR}`** в compose/configs обязан быть в `.env.example` с комментарием как сгенерировать,
+  а `${VAR}` модели локальной установки — ключом в `render_env` (`scripts/local.sh`).
 
 ## Git workflow
 
@@ -172,13 +179,16 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
   `make bots-sources` и `make allowlist`; allowlist первого релиза и новой политики `robots.txt` строит сам
   `make bump SVC=site` (порядок — `docs/reference/ecosystem.md § Handoff-блок релиза`).
 - После выкатки кабинета — `make accept SVC=frontend`.
-- Любая новая `${VAR}` в compose/configs — в `.env.example` сразу.
+- Любая новая `${VAR}` в compose/configs — в `.env.example` сразу, а у модели локальной установки — и в
+  `render_env` (`scripts/local.sh`): её держит `make validate` (`local model`), `.env` — `make doctor`.
 - Бамп инфра-образа (литеральная версия в `compose/<svc>.yml`) — отдельным коммитом после явного OK;
   тег образа сервис-репо — `make bump`.
 
 ### Сначала спросить
 - Traefik static-конфиг (`configs/traefik/traefik.yml.tpl` → рендерится в
   `configs/traefik/traefik.yml`) — глобальные изменения требуют рестарта Traefik.
+- Вход локальной установки (`configs/traefik/local/`, порт в `compose.local.yml`): адрес шире
+  `127.0.0.1` или `Host` кроме `localhost` открывают приложение другим устройствам и чужим страницам.
 - `containers/backup/` или `compose/backup.yml` — риск потери restore-points.
 
 ### Не делать никогда
@@ -186,18 +196,6 @@ identity + ACME из `.env`. `postgres` / `storage` (minio + backup) / `backend`
   блокирует `permissions.deny` в `.claude/settings.json`.
 - Commit `.env*`, rendered-конфигов, `*.pem`, `*.key`. Image-теги `:latest`.
 - Inline-значения секретов в compose/`configs/` — только `${VAR}` из `.env`.
-
-## Что менять при копировании в `<org>/infra`
-
-1. `.env` — `make new-env` (PROJECT_NAME, ENV, DOMAIN, ACME_EMAIL).
-2. `docker-compose.yml` — проверить network names (conflict-free на shared VPS).
-3. `compose/backend.yml` — `environment:` под свой бэкенд по его `.env.example` и handoff релиза (стримы
-   `NATS_JS_STREAM_NAMES`, project-specific `${VAR}` + декларация в `.env.example`); строка `image:` уже
-   складывается из `REGISTRY_HOST` / `PROJECT_NAME` / `BACKEND_TAG`.
-4. `configs/traefik/dynamic/` — клиент-специфичные routers/middlewares (опц.).
-
-Инфру под продукт из `<org>/strategy` ведёт `/init-project` (стек + карта сервисов →
-service-doc'и → `/de-template`). Полный путь потребителя — `docs/getting-started.md`.
 
 ## Auto-memory
 

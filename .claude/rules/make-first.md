@@ -18,6 +18,7 @@ paths:
 
 | Группа | Верб | Что |
 |---|---|---|
+| LOCAL | `up` / `down` | локальная установка на этом компьютере: первый запуск с вопросами, дальше — подъём / остановка, база остаётся |
 | LOOP | `validate` / `doctor` / `check` | compose syntax+tpl+.env / live preflight / `validate`+`doctor`+`plan-check`+`project-check` |
 | SHIP | `ship MSG="…"` / `deploy` / `render` | commit+check+push+(main)ssh-deploy / server-side / envsubst для `.tpl` |
 | OPS | `ps` / `logs SVC=` / `restart SVC=` / `recreate SVC=` / `build SVC=` | статус / логи / рестарт / пересоздать (подхват нового значения `.env` или тега) / сборка образа сервиса (на VPS) |
@@ -59,6 +60,10 @@ paths:
 `.env` (живёт только на сервере). Нет `.env` (workstation) → верб уходит через `scripts/tools/ssh.sh exec make
 <verb>` на VPS; есть `.env` (на VPS) → локальный `docker`. Произвольная команда на VPS —
 `bash scripts/tools/ssh.sh exec '…'` (см. ниже).
+
+Локальная установка (`ENV=local` в `.env`) — отдельный клон на компьютере человека: `ps`, `logs`,
+`restart`, `recreate` и `migrate` там идут в её стек, вербы сервера отказывают (`server-only` в
+Makefile, `deploy` — сам скрипт).
 
 Connection (host/port/user/project) берётся из **`.env.local`** (workstation, gitignored —
 `.claude/rules/env-local.md`), **не хардкодится**; fallback — `ansible/inventory.ini`. `make ship`

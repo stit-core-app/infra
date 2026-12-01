@@ -28,6 +28,24 @@ envsubst'ом (`scripts/render-configs.sh`).
 | Registry | `REGISTRY_HOST` (дефолт `git.stit.tech` в compose) | оператор, если registry другой |
 | Секреты профилей | `POSTGRES_*`, `JWT_SECRET`, `MINIO_*`, `APP_S3_*`, `BACKUP_S3_*`, `RESTIC_*`, `BACKUP_AWS_*`, `SITE_SMTP_URL` | оператор (по `.env.example`) |
 
+## Локальная установка
+
+У локальной установки (`ENV=local`, `.claude/rules/multi-env.md § Локальная установка`) свой `.env` — в
+папке установки, на компьютере человека. Его создаёт первый `make up` (`render_env` в
+`scripts/local.sh`), остальное здесь — про серверные среды.
+
+- Секреты — `POSTGRES_PASSWORD` и `JWT_SECRET`, случайные 32 байта. Права — `600`: каждый `make up` их
+  возвращает, `make doctor` проверяет. Форму строк держит тот же `scripts/preflight-env.sh`.
+- Логин и пароль учётной записи в `.env`, в аргументы команд и в файлы не попадают: разовый контейнер
+  `backend-seed-admin` получает их из окружения `make up`, в базе остаётся хэш. Повторный
+  `seed-admin` меняет пароль, но `make up` зовёт его только у новой базы.
+- Ротация: `JWT_SECRET` — правка `.env` и `make up`: прежние access-токены не подойдут, но входы
+  останутся — их хранит база, от `JWT_SECRET` они не зависят. `POSTGRES_PASSWORD` — только вместе с
+  паролем в базе: она помнит свой.
+- Чужая переменная шелла с именем ключа `.env` в `make up` и `make down` не действует:
+  `scripts/local.sh` снимает её перед compose. Порт и папку первого запуска задают `LOCAL_PORT` и
+  `LOCAL_PROJECTS_DIR` из шелла.
+
 ## Multi-env
 
 Один проект = N сред = N **отдельных VPS**, каждый со своим `ENV` и своим

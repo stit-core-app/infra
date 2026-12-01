@@ -16,7 +16,7 @@ runtime-секреты приложения и **не** серверный `.env
 | Файл | Где | Что |
 |---|---|---|
 | `.env.local` | workstation, gitignored | SSH connection (`SSH_HOST`/`SSH_PORT`/`SSH_USER`/`PROJECT_NAME` или `HOST=user@ip`) + токены оператора |
-| `.env` | **только на VPS** | identity + ACME + секреты профилей — единственный источник секретов стека, см. `secrets-and-env.md` |
+| `.env` | **на VPS** и в папке локальной установки (её секреты — `secrets-and-env.md § Локальная установка`) | identity + ACME + секреты профилей — единственный источник секретов стека, см. `secrets-and-env.md` |
 
 - SSH-**ключ** лежит на машине (`~/.ssh/…`); в файле — только **куда** ходить (host/port/user).
   **Host берётся из `.env.local`, ничего не хардкодим** в скриптах.

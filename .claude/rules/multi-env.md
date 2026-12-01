@@ -4,6 +4,8 @@ description: Проектная сторона multi-env контракта — 
 paths:
   - ".env*"
   - "compose/*.yml"
+  - "compose.local.yml"
+  - "scripts/local.sh"
   - "ansible/roles/stit-onboard/**"
 ---
 
@@ -93,3 +95,34 @@ Default-стек поднимается **без** секретов профил
 Включить postgres + backend = `COMPOSE_PROFILES=postgres,backend` в `.env` на VPS (их секции в `.env` должны быть заполнены) + первый тег бэкенда `make bump SVC=backend TAG=…`. `storage` требует одновременного `postgres` (backup делает pg_dumpall) — `deploy.sh` валидирует на single-host.
 
 Каждая среда — отдельный VPS с собственным `ENV` и `.env`. Среда не конвертируется in-place: добавление env'а проекту = bootstrap нового VPS под этот env (skill `bootstrap-vps`).
+
+## Локальная установка — `ENV=local`
+
+Приложение на компьютере человека, одна установка на компьютер: `make up` и `make down`. Это не VPS:
+правила выше — про серверные среды, у установки свои.
+
+- **Имя занято.** По `ENV=local` вербы и проверки узнают установку, `make new-env` с ним отказывает.
+  `deploy`, `render`, `build`, `bump`, `backup`, `allowlist`, `accept` и `restore-pg` на установке
+  отказывают; `ps`, `logs`, `restart`, `recreate` и `migrate` работают с её моделью. Бэкенду идёт
+  `APP_ENV=prod`.
+- **Модель** — фрагменты из `scripts/local.sh` (`FRAGMENTS`) и последним `compose.local.yml`: вход только
+  на `127.0.0.1` по http, без Let's Encrypt, CrowdSec, заглушки корня, хранилища, бэкапа и
+  docker-сокета. Маршруты — файлом `configs/traefik/local/`, каждое правило начинается с
+  ``Host(`localhost`)``; labels роутеров в этой модели сняты.
+- **Имена** — с приставкой `PROJECT_NAME` (проект, контейнеры, сети, тома): на компьютере живут и
+  другие стеки. Поэтому `container_name` здесь не совпадает с ключом сервиса.
+- **Версии** образов приложения — литералом в `compose.local.yml`; у `backend`, `backend-migrate` и
+  `backend-seed-admin` тег один. `BACKEND_TAG` и `FRONTEND_TAG` в `.env` пусты: серверный стек на
+  этом `.env` не поднимется. Обновление — новая версия репо и `make up`.
+- **Ключи** `.env` — список `render_env` в `scripts/local.sh`, а не `.env.example`. Новая `${VAR}` в
+  `compose.local.yml` — строка в `render_env`: держат `make validate` (`local model`, на образцовом
+  env) и `make doctor` (на `.env` установки).
+- **Первый запуск** (`make up` без `.env`) спрашивает папку проектов, логин и пароль; UID, GID, имя и
+  почту git берёт с машины. Останавливается, если том базы уже есть: это вторая установка или
+  потерянный `.env` (`README.md § Если потерялся .env`). Учётную запись заводит разовый контейнер
+  `backend-seed-admin`; отметка о ней — комментарий базы, и у новой базы `make up` спросит логин и
+  пароль снова.
+- **Проверки `make doctor`:** Docker Engine — 28 или новее, права `.env` — 600, папка проектов на
+  месте и доступна на запись, `LOCAL_UID` и `LOCAL_GID` — того, кто поднимает стек, правила модели и
+  входа (`local rules`; `make validate` держит их на образцовом env). Рендер, DNS, теги и боты
+  пропускаются.
