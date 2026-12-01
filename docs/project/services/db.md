@@ -32,7 +32,8 @@ here — движок в этом репо: Postgres, профиль `postgres` 
 
 ## Route
 
-_internal_ — только `backend-net`, порт 5432; клиент — `backend` и `backend-migrate` (`PG_DSN`).
+_internal_ — только `backend-net`, порт 5432; клиенты — `backend`, `backend-migrate` и разовый
+`backend-seed-admin` локальной установки (`PG_DSN`).
 
 ## Generates
 
