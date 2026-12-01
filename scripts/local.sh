@@ -4,6 +4,9 @@
 #   up          make up — первый запуск задаёт вопросы, создаёт .env и заводит учётную запись;
 #               дальше только поднимает стек
 #   down        make down — останавливает стек, база остаётся
+#   ps, logs [SVC], restart SVC, recreate SVC, migrate SVC CMD [TAG]
+#               make ps, logs, restart, recreate и migrate в папке установки: те же команды compose,
+#               что у сервера, на модели установки; TAG= у migrate — отказ
 #
 # Внутренности вербов, make validate и make doctor:
 #   is-local    код 0 — в .env этой папки локальная установка (ENV=local)
@@ -113,11 +116,14 @@ model_vars() {
 }
 
 # Одноимённые переменные шелла снимаются: у compose они важнее файла, а у ключа не из .env — важнее
-# умолчания. SEED_ADMIN_* остаются: их передаёт account().
+# умолчания. Из COMPOSE_* снимаются те, что меняют состав и файлы модели: профили, имя проекта,
+# файлы compose и env-файлы. DOCKER_HOST и DOCKER_CONTEXT остаются: какой Docker взять, решает
+# человек. SEED_ADMIN_* остаются: их передаёт account().
 env_file=.env
 compose() {
   # shellcheck disable=SC2046
-  (unset $(sample_env | sed -nE 's/^([A-Z][A-Z0-9_]*)=.*/\1/p') $(model_vars) COMPOSE_PROJECT_NAME COMPOSE_FILE
+  (unset $(sample_env | sed -nE 's/^([A-Z][A-Z0-9_]*)=.*/\1/p') $(model_vars) COMPOSE_PROFILES \
+     COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
    exec docker compose --env-file "$env_file" $(files) "$@")
 }
 
@@ -303,20 +309,56 @@ up() {
   echo "Готово: http://localhost:$(val LOCAL_PORT). Остановить — make down, база останется."
 }
 
-down() {
+# Установка в этой папке и живой Docker: down и вербы OPS.
+installed() {
   [ -f .env ] || die "установки в этой папке нет: нет .env. Поставить — make up."
   require_local
   check_docker
+}
+
+down() {
+  installed
   compose down
   echo "Остановлено, база осталась. Поднять снова — make up."
 }
 
+# SVC= — имя сервиса одним словом, а не ключ compose.
+service() {
+  [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "SVC=$1 — не имя сервиса установки; сервисы — make ps."
+}
+
+# Миграции — init-контейнер <svc>-migrate разовым запуском, как у сервера (Makefile). Образ — тот,
+# что закреплён в compose.local.yml: <SVC>_TAG модель установки не читает, и с TAG= миграции молча
+# пошли бы образом закреплённой версии.
+migrate() {
+  local services
+  if [ -n "$3" ]; then
+    echo "ERR: TAG= у локальной установки не работает: образ миграций закреплён в compose.local.yml, migrate берёт его. Уберите TAG= из команды и из окружения." >&2
+    exit 2
+  fi
+  service "$1"
+  [ -n "$2" ] || die "нужна команда миграций: CMD=up, down или version."
+  installed
+  services=$(compose config --services)
+  grep -qxF "$1-migrate" <<<"$services" || {
+    echo "ERR: в стеке нет init-контейнера $1-migrate — сервис без миграций или профиль не в COMPOSE_PROFILES" >&2
+    exit 2
+  }
+  compose run --rm "$1-migrate" "$2"
+}
+
+# Вербы OPS берут только свои аргументы: через сквозную команду compose прошло бы и удаление томов.
 case "${1:-}" in
   up) up ;;
   down) down ;;
+  ps) installed; compose ps ;;
+  logs) [ -z "${2:-}" ] || service "$2"; installed; compose logs --tail=100 ${2:+"$2"} ;;
+  restart) service "${2:-}"; installed; compose restart "$2" ;;
+  recreate) service "${2:-}"; installed; compose up -d --no-deps --force-recreate "$2" ;;
+  migrate) migrate "${2:-}" "${3:-}" "${4:-}" ;;
   is-local) is_local ;;
   files) files ;;
   config) env_file=${2:-.env}; compose --profile '*' config --format json ;;
   sample-env) sample_env ;;
-  *) echo "usage: scripts/local.sh up|down|is-local|files|config|sample-env" >&2; exit 2 ;;
+  *) echo "usage: scripts/local.sh up|down|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
 esac

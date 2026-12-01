@@ -11,6 +11,8 @@
 # Что держит:
 #   - ключи .env — из render_env (scripts/local.sh): все на месте, и другого ключа, который меняет
 #     модель, нет; каждая ${VAR} модели берётся из .env, а не из шелла;
+#   - make ps, logs, restart, recreate и migrate установки идут через scripts/local.sh, а не прямым
+#     docker: переменные шелла, которые меняют модель, снимает его compose();
 #   - состав: семь сервисов, у каждого включён профиль; разовая учётная запись сама не поднимается;
 #   - наружу открыт один порт — у входа, на 127.0.0.1; host-сетей, привилегий и docker-сокета нет;
 #     файлы компьютера — только конфиги репо на чтение, а бэкенду ещё и папка проектов — не
@@ -29,6 +31,7 @@ cd "$(dirname "$0")/../.."
 env_file=${1:?usage: validate-local.sh <env-файл>}
 command -v docker >/dev/null || { echo "docker не установлен"; exit 3; }
 command -v python3 >/dev/null || { echo "python3 не установлен"; exit 3; }
+command -v make >/dev/null || { echo "make не установлен"; exit 3; }
 
 # Ключи установки и ключи, которые читает модель (текст её файлов без комментариев).
 keys() { sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' | sort -u; }
@@ -44,6 +47,17 @@ missing=$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have") | paste -sd
 extra=$(comm -13 <(printf '%s\n' "$want") <(printf '%s\n' "$have") |
   comm -12 - <(printf '%s\n' "$used") | paste -sd' ' -)
 [ -z "$extra" ] || { echo "ключи не установки, а модель они меняют: $extra — уберите их из .env"; fail=1; }
+
+# Вербы OPS установки: ветку Makefile для неё показывает make -n LOCAL=1. Прямой docker compose взял
+# бы из терминала и профили, и ${VAR} модели. MAKEFLAGS — не от make, который зовёт проверку.
+for verb in ps logs restart recreate migrate; do
+  out=$(MAKEFLAGS='' make --no-print-directory -n LOCAL=1 "$verb" SVC=backend CMD=version TAG= 2>&1)
+  case "$out"$'\n' in
+    *docker*) echo "make $verb установки зовёт docker сам, мимо scripts/local.sh $verb (Makefile)"; fail=1 ;;
+    *"bash scripts/local.sh $verb"[[:space:]]*) ;;
+    *) echo "make $verb установки не идёт через scripts/local.sh $verb (Makefile)"; fail=1 ;;
+  esac
+done
 
 # Переменная шелла важнее файла: с ней compose не заметил бы, что ключа в .env нет, а SEED_ADMIN_*
 # выглядели бы записанными в модель.

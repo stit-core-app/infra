@@ -69,30 +69,47 @@ up down ps logs restart recreate build bump migrate restore-pg: env-form
 env-form:
 	@bash scripts/preflight-env.sh form
 
-# У локальной установки из OPS работают ps, logs, restart, recreate и migrate — на её модели.
-# Остальные вербы — только для сервера: версии образов установки закреплены в compose.local.yml,
-# а бэкапа, CrowdSec и рендера конфигов у неё нет.
+# У локальной установки из OPS работают ps, logs, restart, recreate и migrate — на её модели, через
+# scripts/local.sh: его compose() снимает переменные шелла, которые меняют модель (make validate
+# держит, что ветка установки docker сама не зовёт). Остальные вербы — только для сервера: версии
+# образов установки закреплены в compose.local.yml, а бэкапа, CrowdSec и рендера конфигов у неё нет.
 render build bump backup allowlist accept restore-pg: server-only
 server-only:
 	@if [ -n "$(LOCAL)" ]; then echo "ERR: это верб сервера, а здесь локальная установка (ENV=local в .env): её вербы — make up и make down" >&2; exit 2; fi
 
 ps: ## статус сервисов (на VPS; с workstation — через ssh)
+ifdef LOCAL
+	@bash scripts/local.sh ps
+else
 	@if [ -f .env ]; then docker compose $(COMPOSE_ARGS) ps; \
 	else bash scripts/tools/ssh.sh exec make ps; fi
+endif
 
 logs: ## логи --tail=100, без follow (SVC= один сервис; с workstation — через ssh)
+ifdef LOCAL
+	@bash scripts/local.sh logs "$(SVC)"
+else
 	@if [ -f .env ]; then docker compose $(COMPOSE_ARGS) logs --tail=100 $(SVC); \
 	else bash scripts/tools/ssh.sh exec make logs SVC=$(SVC); fi
+endif
 
 restart: ## рестарт одного сервиса: make restart SVC=backend
 	@if [ -z "$(SVC)" ]; then echo "usage: make restart SVC=<name>"; exit 2; fi
+ifdef LOCAL
+	@bash scripts/local.sh restart "$(SVC)"
+else
 	@if [ -f .env ]; then docker compose $(COMPOSE_ARGS) restart $(SVC); \
 	else bash scripts/tools/ssh.sh exec make restart SVC=$(SVC); fi
+endif
 
 recreate: ## пересоздать сервис — подхват ротированного .env-значения/тега (restart не перечитывает environment): make recreate SVC=backend
 	@if [ -z "$(SVC)" ]; then echo "usage: make recreate SVC=<name>"; exit 2; fi
+ifdef LOCAL
+	@bash scripts/local.sh recreate "$(SVC)"
+else
 	@if [ -f .env ]; then docker compose $(COMPOSE_ARGS) up -d --no-deps --force-recreate $(SVC); \
 	else bash scripts/tools/ssh.sh exec make recreate SVC=$(SVC); fi
+endif
 
 build: ## пересобрать образ сервиса с build-context (напр. backup после правки crontab): make build SVC=backup
 	@if [ -z "$(SVC)" ]; then echo "usage: make build SVC=<name>"; exit 2; fi
@@ -153,15 +170,20 @@ bump: ## бамп image-тега через .env (<SVC>_TAG): миграции <
 # Миграции сервиса — его init-контейнер <svc>-migrate разовым запуском: CMD — команда образа
 # (у бэкенда — up, down и version), образ — тега <SVC>_TAG из .env, TAG= — другого релиза.
 # Откат релиза с миграцией приложения — down образом откатываемого релиза, затем make bump на
-# прежний тег; с миграцией кита — только выкаткой вперёд (docs/reference/runbook.md).
+# прежний тег; с миграцией кита — только выкаткой вперёд (docs/reference/runbook.md). У локальной
+# установки образ — закреплённый в compose.local.yml, <SVC>_TAG её модель не читает: TAG= — отказ.
 migrate: ## миграции init-контейнером <svc>-migrate разовым запуском: make migrate SVC=backend CMD=version|down|up [TAG=v1.2.3]
 	@if [ -z "$(SVC)" ] || [ -z "$(CMD)" ]; then echo 'usage: make migrate SVC=<name> CMD=<up|down|version> [TAG=<tag>]'; exit 2; fi
+ifdef LOCAL
+	@bash scripts/local.sh migrate "$(SVC)" "$(CMD)" "$(TAG)"
+else
 	@if [ -f .env ]; then \
 		var=$$(echo "$(SVC)" | tr '[:lower:]-' '[:upper:]_')_TAG; \
 		docker compose $(COMPOSE_ARGS) config --services | grep -qx "$(SVC)-migrate" || \
 			{ echo "ERR: в стеке нет init-контейнера $(SVC)-migrate — сервис без миграций или профиль не в COMPOSE_PROFILES" >&2; exit 2; }; \
 		env $(if $(TAG),"$$var=$(TAG)") docker compose $(COMPOSE_ARGS) run --rm "$(SVC)-migrate" $(CMD); \
 	else bash scripts/tools/ssh.sh exec make migrate SVC=$(SVC) CMD=$(CMD) $(if $(TAG),TAG=$(TAG)); fi
+endif
 
 backup: ## one-shot backup (на VPS; с workstation — через ssh)
 	@if [ -f .env ]; then docker exec backup /usr/local/bin/backup-now; \
