@@ -59,17 +59,9 @@ services:
       APP_ENV: prod
       # Адрес кабинета, как в заголовке Origin его страницы.
       HTTP_CORS_ORIGINS: http://localhost:${LOCAL_PORT}
-      # Папка проектов: путь в контейнере тот же, что у человека и его агента.
+      # Папка проектов: путь в контейнере тот же, что у человека и его агента. Бэкенд только пишет
+      # в ней файлы: git и хуки проектов он не запускает, коммитят человек или его агент.
       PROJECTS_DIR: ${LOCAL_PROJECTS_DIR}
-      # Коммиты в стратегии — от имени человека, а папка проектов для git своя, даже когда
-      # Docker показывает в ней другого владельца.
-      GIT_AUTHOR_NAME: ${LOCAL_GIT_NAME}
-      GIT_AUTHOR_EMAIL: ${LOCAL_GIT_EMAIL}
-      GIT_COMMITTER_NAME: ${LOCAL_GIT_NAME}
-      GIT_COMMITTER_EMAIL: ${LOCAL_GIT_EMAIL}
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: safe.directory
-      GIT_CONFIG_VALUE_0: ${LOCAL_PROJECTS_DIR}/*
     volumes:
       - type: bind
         source: ${LOCAL_PROJECTS_DIR:?нет в .env}

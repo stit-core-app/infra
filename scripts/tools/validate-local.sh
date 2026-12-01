@@ -20,6 +20,7 @@
 #   - имя проекта — из scripts/local.sh, по нему названы контейнеры, сети и тома, и все они свои;
 #   - образы приложения — из ghcr.io с тегом версии, у бэкенда, миграций и учётной записи он один;
 #   - бэкенд работает не от root и знает адрес кабинета, APP_ENV у него и учётной записи — prod;
+#   - ключей GIT_* у бэкенда нет: git и хуки проектов он не запускает;
 #   - логина и пароля учётной записи в модели нет;
 #   - вход настроен только файлами и отвечает только на Host localhost: /api и подпути — бэкенд
 #     любым методом, остальное — кабинет, только GET и HEAD.
@@ -205,6 +206,10 @@ for name in ("backend", "backend-seed-admin"):
         bad.append(f"{name}: APP_ENV — не prod: в dev бэкенд пускает небезопасные настройки")
 if environment("backend").get("HTTP_CORS_ORIGINS") != f"http://localhost:{port}":
     bad.append("backend: HTTP_CORS_ORIGINS — не адрес кабинета http://localhost:<порт входа>")
+# В папке проектов коммитят человек или его агент.
+for key in sorted(environment("backend")):
+    if key.startswith("GIT_"):
+        bad.append(f"backend: {key} — git и хуки проектов бэкенд не запускает")
 
 # Логин и пароль приходят из окружения make up и в модель не попадают.
 for name in sorted(services):

@@ -84,7 +84,7 @@ $(env_line LOCAL_PROJECTS_DIR "$2")
 # От чьего имени приложение пишет файлы (id -u, id -g).
 $(env_line LOCAL_UID "$3")
 $(env_line LOCAL_GID "$4")
-# От чьего имени приложение делает коммиты в стратегии.
+# Имя и почта из git — для учётной записи: её имя и логин по умолчанию.
 $(env_line LOCAL_GIT_NAME "$5")
 $(env_line LOCAL_GIT_EMAIL "$6")
 
@@ -253,7 +253,7 @@ first_run() {
   git_email=$(git config --global --get user.email || true)
   if [ -z "$git_name" ] || [ -z "$git_email" ]; then
     [ -t 0 ] || die "в git нет имени или почты: git config --global user.name и user.email."
-    echo "В git нет имени или почты: ими подписываются коммиты приложения в стратегии."
+    echo "В git нет имени или почты: они нужны для учётной записи."
     while [ -z "$git_name" ]; do ask git_name "Имя"; done
     while [ -z "$git_email" ]; do ask git_email "Почта"; done
   fi
@@ -264,7 +264,7 @@ first_run() {
 
   content=$(render_env "$port" "$dir" "$(id -u)" "$(id -g)" "$git_name" "$git_email" "$(secret)" "$(secret)")
   (umask 077 && printf '%s\n' "$content" >.env)
-  echo "Создан .env (права 600). Папка проектов — $dir, файлы пишет $(id -un) ($(id -u):$(id -g)), коммиты — $git_name <$git_email>."
+  echo "Создан .env (права 600). Папка проектов — $dir, файлы пишет $(id -un) ($(id -u):$(id -g)), имя учётной записи — $git_name."
 }
 
 db() { compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d "$(val POSTGRES_DB)" -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }
