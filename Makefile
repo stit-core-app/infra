@@ -30,7 +30,7 @@ down: ## остановить локальную установку; база о
 	@bash scripts/local.sh down
 
 ##@ LOOP
-validate: ## Compose syntax + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека (FORMAT=detailed)
+validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека (FORMAT=detailed)
 	@bash scripts/tools/validate.sh $(if $(filter detailed,$(FORMAT)),--format=detailed)
 
 doctor: ## Live fail-fast preflight: compose/render/dns/env (A= --full)

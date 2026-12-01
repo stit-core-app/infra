@@ -16,7 +16,7 @@
 #
 # Локальная установка (ENV=local в .env, make up): модель — её, ключи — свои, а проверки
 # сервера (рендер, DNS, теги, боты) пропускаются. Сверх них — права .env, папка проектов и
-# пользователь: см. local install.
+# пользователь: см. local install, и правила модели и входа: см. local rules.
 #
 # Arg: --full — печатать захваченный stderr WARN/FAIL-проверок.
 #
@@ -255,6 +255,24 @@ else
   else
     st "local install" FAIL "$(printf '%s' "$bad" | paste -sd';' - | sed 's/;/; /g')" "$bad"
   fi
+fi
+
+# 11. Правила модели и входа установки на её .env — те же, что make validate держит на образцовом
+#     (scripts/tools/validate-local.sh).
+if [ ! -f .env ]; then
+  st "local rules" SKIP "нет .env"
+elif [ "$local_env" = 0 ]; then
+  st "local rules" SKIP "не локальная установка"
+elif [ "$env_rc" -ne 0 ]; then
+  st "local rules" SKIP "$env_skip"
+else
+  cap=$(bash scripts/tools/validate-local.sh .env 2>&1); rc=$?
+  case $rc in
+    0) st "local rules" PASS ;;
+    3) st "local rules" SKIP "$cap" ;;
+    *) note=$(printf '%s' "$cap" | paste -sd';' - | sed 's/;/; /g')
+       st "local rules" FAIL "${note:-scripts/tools/validate-local.sh: код $rc}" "$cap" ;;
+  esac
 fi
 
 echo

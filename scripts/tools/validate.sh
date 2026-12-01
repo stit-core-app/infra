@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pre-deploy gate: compose syntax (без .env — на образцовом env, при всех профилях) +
-# модель локальной установки (compose.local.yml) + закреплённые образы + yamllint +
+# модель локальной установки (compose.local.yml) и её правила + закреплённые образы + yamllint +
 # .tpl render + .env.example coverage + frontmatter
 # (skills/rules) + умолчания безопасности edge + один адрес кабинета + синтаксис
 # шелл-скриптов стека и форма расписаний.
@@ -109,6 +109,19 @@ else
   fi
   [ "$envf" = .env ] || rm -f "$envf"
 fi
+
+# 1б. Правила установки по итогу модели и разобранным конфигам входа: порт, имена, папка проектов,
+#     образы, ключи, маршруты — список в scripts/tools/validate-local.sh. Всегда на образцовом env:
+#     .env установки по тем же правилам проверяет make doctor.
+envf=$(mktemp); bash scripts/local.sh sample-env > "$envf"
+cap=$(bash scripts/tools/validate-local.sh "$envf" 2>&1); rc=$?
+rm -f "$envf"
+case $rc in
+  0) rec "local rules" PASS "образцовый env установки" "OK — образцовый env установки" ;;
+  3) rec "local rules" SKIP "$cap" "$cap" ;;
+  *) note=$(printf '%s' "$cap" | paste -sd';' - | sed 's/;/; /g')
+     rec "local rules" FAIL "${note:-scripts/tools/validate-local.sh: код $rc}" "$cap" ;;
+esac
 
 # 2. Образы закреплены: у image — digest или тег с версией (в теге есть цифра). :latest, образ
 #    без тега и плавающий тег без версии (alpine, stable-alpine) отдают под тем же именем
