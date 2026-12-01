@@ -96,7 +96,7 @@ $(env_line POSTGRES_PASSWORD "$7")
 POSTGRES_DB=stit
 $(env_line JWT_SECRET "$8")
 # Сколько дней хранить журнал входов и действий.
-AUDIT_RETENTION_DAYS=365
+AUDIT_RETENTION_DAYS=30
 EOF
 }
 
@@ -106,11 +106,18 @@ sample_env() {
 
 is_local() { [ -f .env ] && [ "$(val ENV)" = local ]; }
 
-# Одноимённые переменные шелла снимаются: у compose они важнее файла.
+# Имена всех ${VAR} модели: и ключи render_env, и те, что живут умолчанием (${PG_HOST:-postgres}).
+model_vars() {
+  # shellcheck disable=SC2046
+  sed '/^[[:space:]]*#/d' $(files | sed 's/-f //g') | grep -oE '\$\{?[A-Z_][A-Z0-9_]*' | tr -d '${' | sort -u
+}
+
+# Одноимённые переменные шелла снимаются: у compose они важнее файла, а у ключа не из .env — важнее
+# умолчания. SEED_ADMIN_* остаются: их передаёт account().
 env_file=.env
 compose() {
   # shellcheck disable=SC2046
-  (unset $(sample_env | sed -nE 's/^([A-Z][A-Z0-9_]*)=.*/\1/p') COMPOSE_PROJECT_NAME COMPOSE_FILE
+  (unset $(sample_env | sed -nE 's/^([A-Z][A-Z0-9_]*)=.*/\1/p') $(model_vars) COMPOSE_PROJECT_NAME COMPOSE_FILE
    exec docker compose --env-file "$env_file" $(files) "$@")
 }
 
