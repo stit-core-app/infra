@@ -57,9 +57,9 @@ paths:
 Репо живёт на **рабочей станции оператора**: authoring / `validate` / `plan` / `ship` —
 локально, живого стека тут нет. Ops-вербы (`ps`/`logs`/`restart`/`recreate`/`build`/`bump`/`migrate`/`backup`/
 `restore-pg`/`allowlist`/`accept`) выполняются **на проектном VPS** и **сами проксируют туда**: sentinel — наличие
-`.env` (живёт только на сервере). Нет `.env` (workstation) → верб уходит через `scripts/tools/ssh.sh exec make
-<verb>` на VPS; есть `.env` (на VPS) → локальный `docker`. Произвольная команда на VPS —
-`bash scripts/tools/ssh.sh exec '…'` (см. ниже).
+`.env` (живёт на сервере и в папке локальной установки). Нет `.env` (workstation) → верб уходит через
+`scripts/tools/ssh.sh exec make <verb>` на VPS; есть `.env` (на VPS) → локальный `docker`. Произвольная
+команда на VPS — `bash scripts/tools/ssh.sh exec '…'` (см. ниже).
 
 Локальная установка (`ENV=local` в `.env`) — отдельный клон на компьютере человека: `ps`, `logs`,
 `restart`, `recreate` и `migrate` там идут в её стек, вербы сервера отказывают (`server-only` в

@@ -4,18 +4,16 @@ kind: init-project-journey
 
 ## Текущий этап
 4 — Развёртывание (`/de-template`), частично: что сделано и что ждёт — `.claude/skills/de-template/state/de-template.md`.
-`stack.md` и `services/{backend,frontend,db}.md` — stable (решение владельца), `make project-check` зелёный.
-
-## Открытые вопросы
-- Где агент берёт пароль приложения — `.claude/skills/service-deep-dive/state/services/backend.md`.
+Решено: `stack.md` и `services/{backend,frontend,db}.md` — stable; `make project-check` зелёный.
 
 ## Доменные решения
 - Scope из `stit-core-app/strategy` (`docs/projects/xpm-app/`): кабинет карт методов stit для одного
   аналитика студии; поверхности `web` (род `app`) → сервис `frontend`, `agent-api` (тот же сервис) →
   `backend`. Сайта, бота и мобильного приложения нет.
-- Стандартный стек шаблона с локальным профилем (`compose.local.yml`, `make up`, `make down`), одна
-  установка на компьютер; образы — GHCR, amd64 и arm64; утилиты слоёв и PDF — в образе бэкенда
-  (вариант А, решение владельца).
+- Решено: стандартный стек шаблона с локальным профилем (`compose.local.yml`, `make up`, `make down`),
+  одна установка на компьютер; образы — GHCR, amd64 и arm64; утилиты слоёв и PDF — в образе бэкенда.
+- Вход агента, решено: его хранит установка, команды ещё нет —
+  `.claude/skills/service-deep-dive/state/services/backend.md`.
 - Хранилище приложению не нужно: материалы заказчика лежат в его стратегии. `storage` остаётся в
   форке как бэкап для сервера.
 
