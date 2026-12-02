@@ -71,6 +71,13 @@ services:
         bind:
           # Папки нет — отказ, а не пустая папка от root.
           create_host_path: false
+      # Данные приложения (APP_DATA_DIR, встроенный проект) — папка app-data в папке установки, а не том
+      # сервера: её создаёт make up, владелец — человек, права 0750.
+      - type: bind
+        source: ./app-data
+        target: /app-data
+        bind:
+          create_host_path: false
     labels: !reset {}
 
   backend-migrate:

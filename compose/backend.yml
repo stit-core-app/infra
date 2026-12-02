@@ -48,6 +48,12 @@ services:
       NATS_JS_STREAM_NAMES: user
       # Коллектора телеметрии в стеке нет, а включённая без него телеметрия роняет старт.
       OTEL_SDK_DISABLED: "true"
+      # Данные приложения — встроенный проект с учебными картами: файлы карт из описи образа (/opt/builtin)
+      # кладёт и правки карт пишет сам бэкенд. Путь — только абсолютный и вне папки проектов.
+      APP_DATA_DIR: /app-data
+    volumes:
+      # Пустой том берёт владельца и права папки /app-data образа: 65532:65532, 0750.
+      - app-data:/app-data
     depends_on:
       postgres:
         condition: service_healthy

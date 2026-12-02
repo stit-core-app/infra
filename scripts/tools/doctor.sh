@@ -251,6 +251,14 @@ else
       echo "папки проектов нет или в неё нельзя писать (LOCAL_PROJECTS_DIR)"
     [ "${LOCAL_UID:-}:${LOCAL_GID:-}" = "$(id -u):$(id -g)" ] ||
       echo "файлы читает и пишет другой пользователь (LOCAL_UID, LOCAL_GID): нужен $(id -u):$(id -g)"
+    if [ -e app-data ]; then
+      { [ -d app-data ] && [ ! -L app-data ] && [ -O app-data ] && [ -w app-data ]; } ||
+        echo "папка данных приложения app-data — не ваша папка на запись: верните её себе (chown) или уберите, make up создаст новую"
+      [ -z "$(find app-data -maxdepth 0 -perm /027)" ] ||
+        echo "права app-data шире 0750: chmod 750 app-data"
+    else
+      echo "папки данных приложения app-data нет: её создаст make up"
+    fi
   )
   if [ -z "$bad" ]; then
     st "local install" PASS

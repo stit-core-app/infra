@@ -15,4 +15,5 @@ volumes:
   crowdsec-data:
   crowdsec-config:
   postgres-data:
+  app-data:
   minio-data:

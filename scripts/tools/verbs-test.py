@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Тест make update, make rebuild и make uninstall (scripts/local.sh) для make validate. Копия установки —
+# Тест make update, make rebuild и make uninstall (scripts/local.sh) и папки данных app-data у make up и
+# make doctor для make validate. Копия установки —
 # Makefile, скрипты, файлы модели и .env на образцовом env — во временной папке, для make update — клоном
 # git временного репо. Вместо docker — подставная команда: пишет в журнал аргументы и SEED_ADMIN_*, держит
 # в файле состояния базы Postgres (имя → номер базы и отметка) и отвечает на запросы psql по их тексту.
@@ -365,9 +366,21 @@ def test_update(base, port):
     code, out = make(root, env, "update")
     check(code == 0 and git(root, "rev-parse", "HEAD") == head and os.path.isfile(os.path.join(root, "NEWS"))
           and "Версия " in out and "Готово" in out, "make update: код %d, %s" % (code, short(out)))
+    data = os.path.join(root, "app-data")
+    check(os.path.isdir(data) and (os.stat(data).st_mode & 0o777) == 0o750,
+          "make up не создал папку данных app-data с правами 0750")
     ups = [c["args"] for c in calls(base) if "up" in c["args"]]
     check(len(ups) == 1 and "--remove-orphans" in ups[0] and "--wait" in ups[0] and "compose.local.yml" in ups[0],
           "после git pull — не один docker compose up стека: %r" % ups)
+    # app-data — не папка: make up отказывает до docker compose up.
+    os.rmdir(data)
+    with open(data, "w", encoding="utf-8") as f:
+        f.write("не папка\n")
+    env = env_for(base)
+    code, out = make(root, env, "up")
+    check(code != 0 and "не ваша папка" in out and not has_call(base, "up"),
+          "make up с app-data не папкой: код %d, %s" % (code, short(out)))
+    os.remove(data)
     env = env_for(base)
     code, out = make(root, env, "update")
     check(code == 0 and "Новой версии нет" in out, "make update без новой версии: код %d, %s" % (code, short(out)))
@@ -386,6 +399,7 @@ def test_uninstall(base, port):
                 f.write("{}\n")
 
     session_files()
+    os.makedirs(os.path.join(root, "app-data", "projects"), mode=0o750)
     env = env_for(base)
     code, out = make(root, env, "uninstall")
     check(code != 0 and "терминале" in out and not has_call(base, "down"),
@@ -395,25 +409,30 @@ def test_uninstall(base, port):
     check(code != 0 and "IMAGES=yes" in out and not has_call(base, "down"),
           "make uninstall IMAGES=yes: код %d, %s" % (code, short(out)))
     env = env_for(base)
+    code, out = make(root, env, "uninstall APP_DATA=yes")
+    check(code != 0 and "APP_DATA=yes" in out and not has_call(base, "down"),
+          "make uninstall APP_DATA=yes: код %d, %s" % (code, short(out)))
+    env = env_for(base)
     code, out, _ = make_tty(root, env, "uninstall", (("Введите «удалить»: ", "да\n"),))
     check(code != 0 and "ничего не удалено" in out and not has_call(base, "down")
           and os.path.isfile(os.path.join(root, ".env")), "make uninstall, ответ «да»: код %d, %s" % (code, short(out)))
-    n += 3
+    n += 4
 
-    # Без IMAGES=1 в командной строке образы остаются — и при IMAGES=1 в окружении.
-    env = env_for(base, FAKE_UNWRITTEN="acme: map-1", IMAGES="1")
+    # Без IMAGES=1 и APP_DATA=1 в командной строке образы и учебный проект остаются — и при них в окружении.
+    env = env_for(base, FAKE_UNWRITTEN="acme: map-1", IMAGES="1", APP_DATA="1")
     code, out, left = make_tty(root, env, "uninstall", (("Введите «удалить»: ", "удалить\n"),))
     check(code == 0 and left == 0 and "acme: map-1" in out and "пропадут" in out and "rm -r" in out
-          and "IMAGES=1" in out, "make uninstall: код %d, %s" % (code, short(out)))
+          and "IMAGES=1" in out and "APP_DATA=1" in out, "make uninstall: код %d, %s" % (code, short(out)))
     downs = [c["args"] for c in calls(base) if "down" in c["args"]]
     check(len(downs) == 1 and downs[0][-3:] == ["down", "--volumes", "--remove-orphans"] and "compose.local.yml" in downs[0],
           "команда удаления стека: %r" % downs)
     check(not has_call(base, "image", "rm") and not has_call(base, "--images"), "make uninstall без IMAGES=1 удаляет образы")
     left_files = [f for f in (".env", SESSION, SESSION + ".lock") if os.path.exists(os.path.join(root, f))]
     check(not left_files and os.path.isfile(os.path.join(root, "Makefile")), "после удаления остались: %r" % left_files)
-    n += 4
+    check(os.path.isdir(os.path.join(root, "app-data", "projects")), "make uninstall без APP_DATA=1 удалил учебный проект")
+    n += 5
 
-    # IMAGES=1 — образы модели, кроме тех, что берёт другой контейнер.
+    # IMAGES=1 — образы модели, кроме тех, что берёт другой контейнер; APP_DATA=1 — и учебный проект.
     local = os.path.join(REPO, "scripts", "local.sh")
     sample = subprocess.run(["bash", local, "sample-env"], check=True, stdout=subprocess.PIPE).stdout.decode("utf-8")
     fd = os.open(os.path.join(root, ".env"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -422,13 +441,15 @@ def test_uninstall(base, port):
                         for line in sample.splitlines()))
     session_files()
     env = env_for(base, FAKE_IMAGE_BUSY="postgres:17.9-alpine")
-    code, out, left = make_tty(root, env, "uninstall IMAGES=1", (("Введите «удалить»: ", "удалить\n"),))
-    check(code == 0 and left == 0 and "другие установки" in out, "make uninstall IMAGES=1: код %d, %s" % (code, short(out)))
+    code, out, left = make_tty(root, env, "uninstall IMAGES=1 APP_DATA=1", (("Введите «удалить»: ", "удалить\n"),))
+    check(code == 0 and left == 0 and "другие установки" in out and "С APP_DATA=1 уходит" in out,
+          "make uninstall IMAGES=1 APP_DATA=1: код %d, %s" % (code, short(out)))
     removed = [c["args"][2] for c in calls(base) if c["args"][:2] == ["image", "rm"]]
     check(sorted(removed) == sorted(IMAGES.split()), "образы к удалению: %r" % removed)
     check("Образы оставлены" in out and "postgres:17.9-alpine" in out, "занятый образ не назван оставленным: %s" % short(out))
     check(not os.path.exists(os.path.join(root, ".env")), ".env остался после make uninstall IMAGES=1")
-    n += 4
+    check(not os.path.exists(os.path.join(root, "app-data")), "make uninstall APP_DATA=1 оставил учебный проект")
+    n += 5
     return n
 
 
@@ -505,6 +526,45 @@ def test_rebuild(base, port, stub):
     return n
 
 
+# make doctor: папка данных приложения app-data — человека, папка на запись, права не шире 0750.
+def test_doctor(base, port):
+    root = install(base, "doctor", port)
+    for rel in ("scripts/tools/doctor.sh", "scripts/tools/validate-local.sh", "scripts/tools/bots-sources.sh",
+                "scripts/preflight-dns.sh"):
+        os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+        shutil.copy2(os.path.join(REPO, rel), os.path.join(root, rel))
+    projects = os.path.join(base, "doctor-projects")
+    os.makedirs(projects)
+    swap = {"LOCAL_PROJECTS_DIR": projects, "LOCAL_UID": "%d" % os.getuid(), "LOCAL_GID": "%d" % os.getgid()}
+    path = os.path.join(root, ".env")
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join("%s=%s\n" % (line.split("=", 1)[0], swap[line.split("=", 1)[0]])
+                        if line.split("=", 1)[0] in swap else line + "\n" for line in lines))
+    data = os.path.join(root, "app-data")
+
+    def local_install():
+        _, out = make(root, env_for(base), "doctor")
+        return " ".join(line for line in out.splitlines() if "local install" in line)
+
+    line = local_install()
+    check("FAIL" in line and "создаст make up" in line, "make doctor без app-data: %s" % line)
+    os.mkdir(data)
+    os.chmod(data, 0o750)
+    line = local_install()
+    check("PASS" in line, "make doctor с app-data 0750: %s" % line)
+    os.chmod(data, 0o755)
+    line = local_install()
+    check("FAIL" in line and "шире 0750" in line, "make doctor с app-data 0755: %s" % line)
+    os.rmdir(data)
+    with open(data, "w", encoding="utf-8") as f:
+        f.write("не папка\n")
+    line = local_install()
+    check("FAIL" in line and "не ваша папка" in line, "make doctor с app-data не папкой: %s" % line)
+    return 4
+
+
 def main():
     if pty is None:
         print("нет модуля pty: тест — для Linux и macOS")
@@ -519,7 +579,8 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = tempfile.mkdtemp(prefix="verbs-test.")
     try:
-        n = test_update(base, stub.port) + test_uninstall(base, stub.port) + test_rebuild(base, stub.port, stub)
+        n = (test_update(base, stub.port) + test_uninstall(base, stub.port) + test_rebuild(base, stub.port, stub)
+             + test_doctor(base, stub.port))
     except (Failed, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, IndexError) as e:
         text = str(e) if isinstance(e, Failed) else "%s: %s" % (e.__class__.__name__, e)
         print(" ".join(text.split()))
@@ -527,7 +588,8 @@ def main():
     finally:
         server.shutdown()
         shutil.rmtree(base, ignore_errors=True)
-    print("проверок: %d — make update, make uninstall, make rebuild: отказы, порядок шагов, возврат прежней базы" % n)
+    print("проверок: %d — make update, make uninstall, make rebuild: отказы, порядок шагов, возврат прежней базы;"
+          " папка app-data у make up, make uninstall и make doctor" % n)
     return 0
 
 

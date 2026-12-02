@@ -9,9 +9,10 @@
 #   update      make update — новая версия: git pull в папке установки и make up уже новых скриптов
 #   rebuild     make rebuild — база заново из файлов стратегий, в терминале: проекты подключаются
 #               снова, учётная запись заводится заново; сбой — прежняя база возвращается
-#   uninstall [1]
-#               make uninstall [IMAGES=1] — удалить установку, в терминале: контейнеры, сети, тома,
-#               .env и вход агента, с IMAGES=1 — и образы; файлы стратегий и сама папка остаются
+#   uninstall [1] [1]
+#               make uninstall [IMAGES=1] [APP_DATA=1] — удалить установку, в терминале: контейнеры,
+#               сети, тома, .env и вход агента, с IMAGES=1 — и образы, с APP_DATA=1 — и учебный проект
+#               (папка app-data); файлы стратегий и сама папка остаются
 #   ps, logs [SVC], restart SVC, recreate SVC, migrate SVC CMD [TAG]
 #               make ps, logs, restart, recreate и migrate в папке установки: те же команды compose,
 #               что у сервера, на модели установки; TAG= у migrate — отказ
@@ -44,6 +45,9 @@ FRAGMENTS="traefik postgres nats backend frontend"
 MARK=seed-admin
 # Файл входа агента и его замок (scripts/agent.py): удаление установки и новая база их убирают.
 SESSION_FILES=".agent-session .agent-session.lock"
+# Данные приложения — встроенный проект с правками учебных карт (APP_DATA_DIR бэкенда, compose.local.yml):
+# папка в папке установки, владелец — человек, права 0750.
+DATA_DIR=app-data
 
 die() { printf 'ERR: %s\n' "$*" >&2; exit 1; }
 
@@ -305,8 +309,18 @@ confirm() {
   [ "$answer" = "$1" ]
 }
 
-# Стек целиком, с миграциями init-контейнером до старта бэкенда.
-start() { compose up -d --remove-orphans --wait --wait-timeout 180; }
+# Стек целиком, с миграциями init-контейнером до старта бэкенда; папку данных приложения бэкенд ждёт готовой.
+start() { app_data && compose up -d --remove-orphans --wait --wait-timeout 180; }
+
+# Папка данных приложения: нет — создаётся с правами 0750; есть — она должна быть папкой человека, на
+# запись: бэкенд пишет в неё от его UID и GID.
+app_data() {
+  if [ ! -e "$DATA_DIR" ]; then
+    (umask 027 && mkdir "$DATA_DIR") || die "папка данных приложения $DATA_DIR не создаётся в $PWD (причина — выше)."
+  fi
+  { [ -d "$DATA_DIR" ] && [ ! -L "$DATA_DIR" ] && [ -O "$DATA_DIR" ] && [ -w "$DATA_DIR" ]; } ||
+    die "$PWD/$DATA_DIR — не ваша папка на запись: в ней бэкенд держит учебный проект от вашего имени. Верните её себе (chown) или уберите, и make up создаст новую."
+}
 
 # Разовый backend-seed-admin с логином и паролем email и password вызывающего: они идут окружением
 # команды, в .env и аргументы не попадают. У существующей учётной записи с тем же логином он задаёт
@@ -487,18 +501,28 @@ rebuild() {
 
 # Удалить установку: контейнеры, сети и тома модели (база, очередь событий), .env и файлы входа агента.
 # Образы остаются: их берут и другие установки с тем же тегом, а собранные на этом компьютере из реестра
-# не скачать. С IMAGES=1 уходят и образы модели, которые не берёт другой контейнер. Файлы в папке проектов
-# и сама папка установки остаются: команда удаления папки — в конце.
+# не скачать. С IMAGES=1 уходят и образы модели, которые не берёт другой контейнер. Учебный проект (папка
+# данных приложения) остаётся, как и файлы в папке проектов: в нём правки человека; с APP_DATA=1 уходит и
+# он. Сама папка установки остаётся: команда удаления папки — в конце.
 uninstall() {
-  local with_images=$1 unwritten images="" img kept=""
+  local with_images=$1 with_data=$2 unwritten images="" img kept=""
   case $with_images in
     "" | 1) ;;
     *) die "IMAGES=$with_images: образы удаляет только IMAGES=1." ;;
+  esac
+  case $with_data in
+    "" | 1) ;;
+    *) die "APP_DATA=$with_data: учебный проект удаляет только APP_DATA=1." ;;
   esac
   installed
   [ -t 0 ] || die "установку удаляют в терминале: make uninstall в папке установки."
   echo "Удаление установки: контейнеры, база, очередь событий, .env и вход агента."
   echo "Файлы в папке проектов ($(val LOCAL_PROJECTS_DIR)) остаются как есть."
+  if [ -n "$with_data" ]; then
+    echo "С APP_DATA=1 уходит и учебный проект (папка $DATA_DIR) вместе с вашими правками учебных карт: они не вернутся."
+  else
+    echo "Учебный проект с вашими правками учебных карт (папка $DATA_DIR) остаётся. Удалить и его — make uninstall APP_DATA=1."
+  fi
   if [ -n "$with_images" ]; then
     echo "С IMAGES=1 уходят и образы приложения. Их берут и другие установки с тем же тегом: из реестра они скачаются заново, а собранные на этом компьютере не вернутся."
   else
@@ -520,6 +544,7 @@ uninstall() {
   for img in $images; do
     docker image rm "$img" >/dev/null 2>&1 || kept="$kept $img"
   done
+  [ -z "$with_data" ] || rm -rf -- "$DATA_DIR" || die "папка учебного проекта $DATA_DIR не удалилась (причина — выше): удалите её сами и повторите make uninstall."
   # shellcheck disable=SC2086
   rm -f .env $SESSION_FILES
   [ -z "$kept" ] || echo "Образы оставлены — их берут другие контейнеры:$kept"
@@ -558,7 +583,7 @@ case "${1:-}" in
   password) new_password ;;
   update) update ;;
   rebuild) rebuild ;;
-  uninstall) uninstall "${2:-}" ;;
+  uninstall) uninstall "${2:-}" "${3:-}" ;;
   ps) installed; compose ps ;;
   logs) [ -z "${2:-}" ] || service "$2"; installed; compose logs --tail=100 ${2:+"$2"} ;;
   restart) service "${2:-}"; installed; compose restart "$2" ;;
@@ -568,5 +593,5 @@ case "${1:-}" in
   files) files ;;
   config) env_file=${2:-.env}; compose --profile '*' config --format json ;;
   sample-env) sample_env ;;
-  *) echo "usage: scripts/local.sh up|down|password|update|rebuild|uninstall [1]|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
+  *) echo "usage: scripts/local.sh up|down|password|update|rebuild|uninstall [1] [1]|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
 esac

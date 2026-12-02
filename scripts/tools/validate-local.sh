@@ -16,7 +16,8 @@
 #   - состав: семь сервисов, у каждого включён профиль; разовая учётная запись сама не поднимается;
 #   - наружу открыт один порт — у входа, на 127.0.0.1; host-сетей, привилегий и docker-сокета нет;
 #     файлы компьютера — только конфиги репо на чтение, а бэкенду ещё и папка проектов — не
-#     домашняя, на запись и по тому же пути;
+#     домашняя, на запись и по тому же пути — и папка данных приложения app-data папки установки —
+#     на запись, по пути APP_DATA_DIR, не внутри папки проектов;
 #   - имя проекта — из scripts/local.sh, по нему названы контейнеры, сети и тома, и все они свои;
 #   - образы приложения — из ghcr.io с тегом версии, у бэкенда, миграций и учётной записи он один;
 #   - бэкенд работает от LOCAL_UID и LOCAL_GID из .env — файлы карт, которые он пишет, получают
@@ -155,6 +156,7 @@ projects = str(environment("backend").get("PROJECTS_DIR") or "")
 # «/» в конце пути из .env — тот же путь: compose снимает её только у target.
 projects = os.path.normpath(projects) if projects.startswith("/") else ""
 mounted = []
+app_mounts = []
 for name, svc in sorted(services.items()):
     for key in ("privileged", "cap_add", "devices", "device_cgroup_rules", "volumes_from", "configs", "secrets", "build"):
         if svc.get(key):
@@ -172,10 +174,23 @@ for name, svc in sorted(services.items()):
             mounted.append((os.path.normpath(target), bool(vol.get("read_only"))))
             if (vol.get("bind") or {}).get("create_host_path") is not False:
                 bad.append("backend: папку проектов Docker создаст сам, от root — нужно create_host_path: false")
+        elif vol.get("type") == "bind" and name == "backend" and os.path.realpath(source) == repo + "/app-data":
+            app_mounts.append((os.path.normpath(target), bool(vol.get("read_only"))))
+            if (vol.get("bind") or {}).get("create_host_path") is not False:
+                bad.append("backend: папку данных приложения Docker создаст сам, от root — нужно create_host_path: false")
         elif vol.get("type") != "bind" or not os.path.realpath(source).startswith(repo + "/configs/"):
             bad.append(f"{name}: монтирует с компьютера не конфиги репо ({target})")
         elif not vol.get("read_only"):
             bad.append(f"{name}: {target} — конфиг смонтирован на запись")
+
+# Данные приложения (APP_DATA_DIR): папка app-data папки установки, один раз, на запись, по пути переменной, и
+# с папкой проектов они не вложены друг в друга.
+app_data = str(environment("backend").get("APP_DATA_DIR") or "")
+app_data = os.path.normpath(app_data) if app_data.startswith("/") else ""
+if not app_data or app_mounts != [(app_data, False)]:
+    bad.append("backend: APP_DATA_DIR — абсолютный путь, на него один раз и на запись смонтирована папка app-data установки")
+elif projects and ((app_data + "/").startswith(projects.rstrip("/") + "/") or (projects + "/").startswith(app_data.rstrip("/") + "/")):
+    bad.append("backend: APP_DATA_DIR и папка проектов вложены друг в друга")
 
 # Папка проектов: то же правило на первом запуске держит use_projects_dir (scripts/local.sh).
 if not projects or mounted != [(projects, False)]:
