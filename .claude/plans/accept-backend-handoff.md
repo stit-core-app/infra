@@ -42,8 +42,10 @@ blocked-by: —
   - Подтверждено: `scripts/local.sh config` на образцовом env → у `backend` `read_only` true, `tmpfs` ["/tmp"],
     `cap_drop` ["ALL"], `security_opt` ["no-new-privileges:true"], `user` "1000:1000"; `validate-local.sh` на нём
     же с `LOCAL_GID=0` → `backend: user — не UID:GID человека или группа — root (GID 0)`, код 1; `make validate` → OK
-- [ ] **AC3** — Папка проектов смонтирована в бэкенд только на чтение; первый запуск и `make doctor` ждут права на
-  чтение, а не на запись. Проверка: `make validate` → OK, строка `local model` — PASS
+- [x] **AC3** — Папка проектов смонтирована в бэкенд только на чтение; первый запуск и `make doctor` ждут права на
+  чтение, а не на запись. Проверка: `make validate` → OK, строка `local rules` — PASS
+  - Подтверждено: `make validate` → `local rules PASS (образцовый env установки)`, `OK`; `scripts/local.sh config`
+    на образцовом env → у bind папки проектов `"read_only": true`; правило `на запись` на этой модели → FAIL, код 1
 - [ ] **AC4** — Тексты о повторном `seed-admin`, runbook, бэклог и память скиллов — по блокам бэкенда.
   Проверка: `make plan-check` → OK; `git grep -n 'снимает блокировку'` → строки установки, правил и бэклога
 - [ ] **AC5** — Паспорта: образ distroless без Chromium, папка проектов на чтение, повторный `seed-admin`, только
@@ -61,8 +63,12 @@ blocked-by: —
   - Сделано: `compose/backend.yml` — `read_only`, tmpfs `/tmp`, `cap_drop: [ALL]`, `no-new-privileges`;
     `validate-local.sh` держит их и группу не 0, `make up` с группой root отказывает; architecture и runbook
     (`read-only file system`); `make check` → `✓ check clean`
-- [ ] **S3** — 40 мин: папка проектов только на чтение
+- [x] **S3** — 40 мин: папка проектов только на чтение
   - Проверка: `make check` → зелёный · Закрывает: AC3
+  - Сделано: bind папки проектов в `compose.local.yml` — `read_only: true`; `validate-local.sh` ждёт монтирование
+    только на чтение; первый `make up` и `make doctor` проверяют право на чтение (`-r`); тексты `local.sh`,
+    `doctor.sh`, README и multi-env — «читает»; `make check` → `✓ check clean`. Ветка `local install` у
+    `make doctor` в хабе не идёт (нет `.env`): её проверит S6
 - [ ] **S4** — 30 мин: тексты `seed-admin`, runbook, бэклог, память скиллов
   - Проверка: `make check` → зелёный · Закрывает: AC4
 - [ ] **S5** — 20 мин: строки паспортов по слову владельца
@@ -70,7 +76,8 @@ blocked-by: —
 - [ ] **S6** — 1–1,5 ч: живой подъём в отдельном клоне на образах `v0.1.0`; в хабе `make up` не запускают
   - Проверка: чек-лист ниже · Закрывает: AC6 · Зависит от: S1, S2, S3
   - Подъём: папка проектов — копия `../backend/test/fixtures/strategy`, `LOCAL_PROJECTS_DIR=<папка> make up` без
-    терминала; `make ps` — все сервисы healthy, учётной записи нет.
+    терминала; `make ps` — все сервисы healthy, учётной записи нет; `make doctor` — `local install` и
+    `local rules` PASS.
   - Логи и схема: в `make logs SVC=backend` нет `no stream covers subjects` и `start failed`;
     `make migrate SVC=backend CMD=version` → у источника `app` версия 13.
   - Контейнер бэкенда (`docker inspect`): `ReadonlyRootfs` — true, у папки проектов `RW` — false, `User` —
@@ -109,5 +116,5 @@ blocked-by: —
 
 ## Где мы сейчас
 Горизонт: S1–S5 · масштаб: шаг — коммит на зелёном `make check`.
-S1 и S2 сделаны: стрим `user`, тексты без почты, корень бэкенда только для чтения. Следующий — S3: папка
-проектов только на чтение.
+S1–S3 сделаны: стрим `user`, тексты без почты, корень бэкенда и папка проектов только для чтения. Следующий —
+S4: тексты `seed-admin`, runbook, бэклог, память скиллов.
