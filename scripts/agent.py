@@ -6,7 +6,7 @@
 #            refresh_token, права 600. Пароль не записывается и в аргументы команд не попадает
 #   api      запрос агента с этим входом: метод, путь и тело — окружением AGENT_M, AGENT_P и
 #            AGENT_BODY (их ставит Makefile из M=, P= и BODY=)
-#   logout   закрывает вход агента и удаляет .agent-session
+#   logout   закрывает вход агента и удаляет .agent-session; ответ 401 — вход уже закрыт, файл тоже удаляется
 #
 # Вывод api: тело ответа — в stdout как есть; ошибка — строка ERR в stderr. Коды: 0 — ответ 2xx;
 # 1 — ответ с ошибкой или приложение не отвечает; 2 — не та команда или установка; 3 — нужен вход
@@ -338,6 +338,11 @@ def logout(inst):
             print("Вход агента не сохранён — закрывать нечего.")
             return 0
         status, _, data = logout_request(inst, session)
+        # 401 — приложение входа уже не знает: закрывать нечего, файл входа больше не нужен.
+        if status == 401:
+            remove_session()
+            print("Вход агента уже закрыт (%s), .agent-session удалён." % problem(status, data)[1])
+            return 0
         if not 200 <= status < 300:
             raise Stop(1, "выход не удался — %s. Файл входа на месте: повторите make agent-logout." % problem(status, data)[1])
         remove_session()

@@ -47,6 +47,8 @@ class Stub:
         self.n = 0
         self.log = []
         self.refresh_delay = 0.0
+        # Ответ выхода с ошибкой: 401 — вход уже закрыт, 500 — сбой приложения; None — обычный выход.
+        self.logout_status = None
         self.port = 0
         self.projects = ""
 
@@ -131,6 +133,8 @@ def handler(stub):
                     return self.problem(401, "AUTH_REFRESH_REUSED")
                 return self.reply(204, None, headers)
             if self.path == "/api/auth/logout":
+                if stub.logout_status:
+                    return self.problem(stub.logout_status, "STUB_LOGOUT")
                 with stub.lock:
                     if cookies.get("refresh_token") == stub.refresh:
                         stub.access = stub.refresh = None
@@ -335,12 +339,28 @@ def scenario(stub, base):
     outs = stub.calls("/api/auth/logout")
     check(rc == 0 and not os.path.exists(session) and len(outs) == 2 and outs[1]["refresh_cookie"] == current
           and outs[1]["origin"] == own and stub.refresh is None, "make agent-logout: код %d, %s" % (rc, err.strip()))
+    n += 4
+
+    # Сбой приложения при выходе файл входа оставляет; ответ 401 — вход уже закрыт: файл уходит, код 0.
+    code, text = login_tty(root)
+    check(code == 0, "вход перед выходом с ошибкой: код %d, %s" % (code, text.strip()[-300:]))
+    stub.logout_status = 500
+    rc, out, err = make(root, "agent-logout")
+    check(rc != 0 and "HTTP 500" in err and os.path.exists(session),
+          "выход при ответе 500: код %d, файл %s, %s" % (rc, os.path.exists(session), err.strip()))
+    stub.logout_status = 401
+    rc, out, err = make(root, "agent-logout")
+    stub.logout_status = None
+    check(rc == 0 and "уже закрыт" in out and not os.path.exists(session),
+          "выход при ответе 401: код %d, файл %s, %s %s" % (rc, os.path.exists(session), out.strip(), err.strip()))
+    n += 2
+
     os.mkdir(session)
     before = len(stub.log)
     rc, out, err = make(root, "api", "P=/api/projects")
     check(rc != 0 and "не обычный файл" in err and len(stub.log) == before,
           ".agent-session — папка: код %d, %s" % (rc, err.strip()))
-    n += 5
+    n += 1
 
     inner = install(projects, "inside", projects, stub.port)
     before = len(stub.log)
