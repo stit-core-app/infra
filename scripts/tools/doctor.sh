@@ -234,8 +234,8 @@ case "$bots_status" in
   *) st "bots sources" WARN "scripts/tools/bots-sources.sh check: $bots_status $bots_note" ;;
 esac
 
-# 10. Локальная установка: секреты читает только её хозяин, папка проектов на месте и доступна,
-#     а файлы в ней приложение читает от имени того, кто его поднимает.
+# 10. Локальная установка: секреты и вход агента читает только её хозяин, папка проектов на месте и
+#     доступна, а файлы в ней приложение читает от имени того, кто его поднимает.
 if [ "$local_env" = 0 ]; then
   st "local install" SKIP "не локальная установка"
 elif [ "$env_rc" -ne 0 ]; then
@@ -245,6 +245,8 @@ else
     # shellcheck disable=SC1091
     . ./.env
     [ -n "$(find .env -perm 600)" ] || echo "права .env — не 600: chmod 600 .env"
+    [ ! -e .agent-session ] || [ -n "$(find .agent-session -perm 600)" ] ||
+      echo "права .agent-session — не 600: chmod 600 .agent-session"
     { [ -d "${LOCAL_PROJECTS_DIR:-}" ] && [ -r "${LOCAL_PROJECTS_DIR:-}" ]; } ||
       echo "папки проектов нет или её нельзя читать (LOCAL_PROJECTS_DIR)"
     [ "${LOCAL_UID:-}:${LOCAL_GID:-}" = "$(id -u):$(id -g)" ] ||

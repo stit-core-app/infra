@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+# Вход агента в API локальной установки и его запросы — make agent-login, make api, make agent-logout.
+#
+#   login    человек в терминале вводит логин и пароль (пароль — скрытым вводом), команда входит с
+#            "agent": true и пишет в .agent-session папки установки вход — cookie access_token и
+#            refresh_token, права 600. Пароль не записывается и в аргументы команд не попадает
+#   api      запрос агента с этим входом: метод, путь и тело — окружением AGENT_M, AGENT_P и
+#            AGENT_BODY (их ставит Makefile из M=, P= и BODY=)
+#   logout   закрывает вход агента и удаляет .agent-session
+#
+# Вывод api: тело ответа — в stdout как есть; ошибка — строка ERR в stderr. Коды: 0 — ответ 2xx;
+# 1 — ответ с ошибкой или приложение не отвечает; 2 — не та команда или установка; 3 — нужен вход
+# человека: файла входа нет или вход закрыт. make на любой ошибке выходит с кодом 2.
+#
+# Соединение — с 127.0.0.1:LOCAL_PORT и Host localhost: вход установки принимает только его. Cookie
+# входа — с Secure, а адрес — http, поэтому cookie команда шлёт заголовком сама. Изменяющему запросу
+# с cookie — Origin адреса установки: без него бэкенд отвечает 403 ORIGIN_NOT_ALLOWED. Refresh
+# одноразовый: обновление идёт под замком .agent-session.lock, и параллельные запросы берут вход
+# последнего ответа. Токены команда не печатает.
+#
+# Python 3.8+ без сторонних пакетов; Linux и macOS (fcntl, termios).
+import fcntl
+import getpass
+import http.client
+import json
+import os
+import re
+import socket
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENV_FILE = os.path.join(ROOT, ".env")
+SESSION = os.path.join(ROOT, ".agent-session")
+LOCK = SESSION + ".lock"
+COOKIES = ("access_token", "refresh_token")
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+AUTH_TIMEOUT = 30
+# Загрузка карт проверяет каждую утилитой слоя: ответ может идти минуты.
+API_TIMEOUT = 300
+NEED_LOGIN = "нужен вход человека: make agent-login в терминале, в папке установки"
+
+
+class Stop(Exception):
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
+        self.text = text
+
+
+def say(text):
+    sys.stderr.write(text + "\n")
+    sys.stderr.flush()
+
+
+# Значение ключа — последняя строка KEY=… без обрамляющих кавычек, как val() в scripts/local.sh.
+def env_values():
+    try:
+        with open(ENV_FILE, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        raise Stop(2, "установки в этой папке нет: нет .env. Поставить — make up.")
+    values = {}
+    for line in lines:
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
+        if m:
+            value = m.group(2)
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            values[m.group(1)] = value
+    return values
+
+
+class Install:
+    def __init__(self):
+        env = env_values()
+        if env.get("ENV") != "local":
+            raise Stop(2, "в этой папке .env серверной среды (ENV=%s), а вход агента — команда локальной "
+                          "установки." % env.get("ENV", ""))
+        port = env.get("LOCAL_PORT", "")
+        if not re.fullmatch(r"[1-9][0-9]{3,4}", port) or not 1024 <= int(port) <= 65535:
+            raise Stop(2, "LOCAL_PORT в .env — не порт от 1024 до 65535: поправьте .env и запустите make up.")
+        self.port = int(port)
+        self.host = "localhost:%d" % self.port
+        self.origin = "http://" + self.host
+        self.projects = env.get("LOCAL_PROJECTS_DIR", "")
+        self.email = env.get("LOCAL_GIT_EMAIL", "")
+
+
+def request(inst, method, path, body=None, cookie=None, timeout=API_TIMEOUT):
+    headers = {"Host": inst.host, "Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if cookie:
+        headers["Cookie"] = cookie
+        # Браузер ставит Origin изменяющему запросу, и бэкенд без него cookie сессии не принимает.
+        if method != "GET":
+            headers["Origin"] = inst.origin
+    conn = http.client.HTTPConnection("127.0.0.1", inst.port, timeout=timeout)
+    try:
+        conn.request(method, path, body=body, headers=headers)
+        resp = conn.getresponse()
+        return resp.status, resp.msg, resp.read()
+    except socket.timeout:
+        raise Stop(1, "приложение не ответило за %d с: состояние — make ps, логи — make logs SVC=backend." % timeout)
+    except (OSError, http.client.HTTPException):
+        raise Stop(1, "приложение не отвечает на %s: запустите make up, состояние — make ps." % inst.origin)
+    finally:
+        conn.close()
+
+
+# Ответ с ошибкой — problem+json бэкенда: code и detail.
+def problem(status, data):
+    try:
+        body = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+    code = body.get("code") if isinstance(body.get("code"), str) else ""
+    detail = body.get("detail") if isinstance(body.get("detail"), str) else ""
+    return code, "HTTP %d%s%s" % (status, " " + code if code else "", ": " + detail if detail else "")
+
+
+def session_cookies(msg):
+    found = {}
+    for line in msg.get_all("Set-Cookie") or []:
+        name, sep, value = line.split(";", 1)[0].partition("=")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        if sep and name.strip() in COOKIES and value:
+            found[name.strip()] = value
+    if all(k in found for k in COOKIES):
+        return found
+    return None
+
+
+class Locked:
+    def __enter__(self):
+        self.fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+
+
+def read_session():
+    try:
+        fd = os.open(SESSION, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Stop(2, ".agent-session не открывается как обычный файл: войдите снова — make agent-login, "
+                      "прежний файл уберите сами.")
+    with os.fdopen(fd, encoding="utf-8") as f:
+        if os.fstat(f.fileno()).st_mode & 0o077:
+            os.fchmod(f.fileno(), 0o600)
+            say("WARN: права .agent-session были шире 600 — вернул 600.")
+        try:
+            data = json.load(f)
+        except ValueError:
+            data = None
+    if not isinstance(data, dict) or not all(isinstance(data.get(k), str) and data.get(k) for k in COOKIES):
+        raise Stop(3, "файл входа .agent-session испорчен — " + NEED_LOGIN + ".")
+    return data
+
+
+# Новый файл — рядом, с правами 600 (mkstemp), и одной заменой: читатель видит прежний вход или новый.
+def write_session(cookies):
+    fd, tmp = tempfile.mkstemp(prefix=".agent-session.", dir=ROOT)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({k: cookies[k] for k in COOKIES}, f)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, SESSION)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def remove_session():
+    try:
+        os.unlink(SESSION)
+    except FileNotFoundError:
+        pass
+
+
+def logout_request(inst, session):
+    return request(inst, "POST", "/api/auth/logout", cookie="refresh_token=" + session["refresh_token"],
+                   timeout=AUTH_TIMEOUT)
+
+
+# Файл входа в папке проектов читали бы бэкенд и агент, который работает в ней.
+def check_place(inst):
+    if not inst.projects:
+        return
+    root = os.path.realpath(ROOT)
+    projects = os.path.realpath(inst.projects).rstrip("/")
+    if root == projects or root.startswith(projects + "/"):
+        raise Stop(2, "папка установки лежит в папке проектов (%s): её читают бэкенд и агент, файлу входа там не "
+                      "место. Нужна папка установки вне неё: make down, перенос папки, make up." % inst.projects)
+
+
+def ask_email(default):
+    while True:
+        try:
+            answer = input("Логин (почта)%s: " % (" [%s]" % default if default else ""))
+        except EOFError:
+            raise Stop(2, "ввод закрыт")
+        email = answer.strip() or default
+        if re.fullmatch(r"\S+@\S+", email):
+            return email
+        print("Нужен адрес почты, например name@example.com.")
+
+
+def login(inst):
+    check_place(inst)
+    if not sys.stdin.isatty():
+        raise Stop(2, "вход агента — только в терминале: логин и пароль вводит человек. Запустите make "
+                      "agent-login в терминале, в папке установки.")
+    print("Вход агента: логин и пароль — как в кабинете. Пароль не записывается, в .agent-session остаётся вход.")
+    email = ask_email(inst.email)
+    password = getpass.getpass("Пароль: ")
+    if not password:
+        raise Stop(2, "пароль пустой — вход отменён.")
+    body = json.dumps({"email": email, "password": password, "agent": True}).encode("utf-8")
+    status, msg, data = request(inst, "POST", "/api/auth/login", body=body, timeout=AUTH_TIMEOUT)
+    if status != 200:
+        raise Stop(1, "вход не удался — " + problem(status, data)[1])
+    cookies = session_cookies(msg)
+    if cookies is None:
+        raise Stop(1, "ответ входа без cookie сессии: make logs SVC=backend.")
+    with Locked():
+        try:
+            old = read_session()
+        except Stop:
+            old = None
+        write_session(cookies)
+    # Прежний вход агента закрывается, чтобы живые сессии агента не копились.
+    if old:
+        try:
+            logout_request(inst, old)
+        except Stop:
+            pass
+    print("Готово: вход агента — в .agent-session (права 600). Действует до 30 дней, без работы — 7; потом "
+          "снова make agent-login. Закрыть — make agent-logout.")
+    return 0
+
+
+# Под замком: другой запрос мог уже обновить вход — тогда берётся его.
+def refresh(inst, used):
+    with Locked():
+        current = read_session()
+        if current is None:
+            raise Stop(3, NEED_LOGIN + ".")
+        if current["access_token"] != used["access_token"]:
+            return current
+        status, msg, data = request(inst, "POST", "/api/auth/refresh",
+                                    cookie="refresh_token=" + current["refresh_token"], timeout=AUTH_TIMEOUT)
+        if status in (200, 204):
+            cookies = session_cookies(msg)
+            if cookies is None:
+                raise Stop(1, "ответ обновления входа без cookie сессии: make logs SVC=backend.")
+            write_session(cookies)
+            return cookies
+        code, text = problem(status, data)
+        if status == 401:
+            remove_session()
+            raise Stop(3, "вход агента закрыт или истёк (%s), .agent-session удалён — %s." % (code or text, NEED_LOGIN))
+        raise Stop(1, "вход агента не обновился — " + text)
+
+
+def api_input():
+    method = (os.environ.get("AGENT_M") or "GET").upper()
+    path = os.environ.get("AGENT_P") or ""
+    raw = os.environ.get("AGENT_BODY") or ""
+    usage = " Пример: make api M=POST P=/api/projects BODY='{\"org\":\"acme\",\"name\":\"Acme\",\"strategy\":\"<путь>\"}'"
+    if method not in METHODS:
+        raise Stop(2, "M=%s — не метод API: %s." % (method, ", ".join(METHODS)) + usage)
+    if not path.startswith("/api/") or len(path) > 2048 or re.search(r"[\s#\\]|[\x00-\x1f\x7f]", path):
+        raise Stop(2, "P= — путь API от /api/, без пробелов и #, как в openapi.json бэкенда." + usage)
+    route = path.split("?", 1)[0]
+    if route == "/api/auth" or route.startswith("/api/auth/"):
+        raise Stop(2, "вход и выход — не make api: make agent-login и make agent-logout.")
+    if ".." in route.split("/") or "." in route.split("/") or "%" in route:
+        raise Stop(2, "P= — путь без «.», «..» и %-кодов: id и имена карт пишутся как есть." + usage)
+    body = None
+    if raw:
+        if method == "GET":
+            raise Stop(2, "у GET тела нет: BODY= — для POST, PUT, PATCH и DELETE.")
+        try:
+            json.loads(raw)
+        except ValueError:
+            raise Stop(2, "BODY= — не JSON." + usage)
+        body = raw.encode("utf-8")
+    return method, path, body
+
+
+def api(inst):
+    method, path, body = api_input()
+    session = read_session()
+    if session is None:
+        raise Stop(3, "агент не вошёл — " + NEED_LOGIN + ".")
+    status, _, data = request(inst, method, path, body=body, cookie="access_token=" + session["access_token"])
+    if status == 401:
+        session = refresh(inst, session)
+        status, _, data = request(inst, method, path, body=body, cookie="access_token=" + session["access_token"])
+    if data:
+        sys.stdout.buffer.write(data if data.endswith(b"\n") else data + b"\n")
+        sys.stdout.flush()
+    if not 200 <= status < 300:
+        raise Stop(1, problem(status, data)[1])
+    return 0
+
+
+def logout(inst):
+    with Locked():
+        try:
+            session = read_session()
+        except Stop:
+            remove_session()
+            print("Файл входа был испорчен — удалён; вход на сервере закроется сам по сроку.")
+            return 0
+        if session is None:
+            print("Вход агента не сохранён — закрывать нечего.")
+            return 0
+        status, _, data = logout_request(inst, session)
+        if not 200 <= status < 300:
+            raise Stop(1, "выход не удался — %s. Файл входа на месте: повторите make agent-logout." % problem(status, data)[1])
+        remove_session()
+    print("Вход агента закрыт, .agent-session удалён.")
+    return 0
+
+
+def main(argv):
+    commands = {"login": login, "api": api, "logout": logout}
+    if len(argv) != 2 or argv[1] not in commands:
+        say("usage: scripts/agent.py login|api|logout — make agent-login, make api, make agent-logout")
+        return 2
+    try:
+        return commands[argv[1]](Install())
+    except Stop as e:
+        say("ERR: " + e.text)
+        return e.code
+    except KeyboardInterrupt:
+        say("")
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

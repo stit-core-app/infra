@@ -19,6 +19,7 @@ paths:
 | Группа | Верб | Что |
 |---|---|---|
 | LOCAL | `up` / `down` | локальная установка на этом компьютере: первый запуск с вопросами, дальше — подъём / остановка, база остаётся |
+| | `agent-login` / `api M= P= BODY=` / `agent-logout` | вход агента в API установки (человек, в терминале) / запрос агента этим входом / закрыть вход агента |
 | LOOP | `validate` / `doctor` / `check` | compose syntax+tpl+.env / live preflight / `validate`+`doctor`+`plan-check`+`project-check` |
 | SHIP | `ship MSG="…"` / `deploy` / `render` | commit+check+push+(main)ssh-deploy / server-side / envsubst для `.tpl` |
 | OPS | `ps` / `logs SVC=` / `restart SVC=` / `recreate SVC=` / `build SVC=` | статус / логи / рестарт / пересоздать (подхват нового значения `.env` или тега) / сборка образа сервиса (на VPS) |

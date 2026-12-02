@@ -3,7 +3,7 @@
 # модель локальной установки (compose.local.yml) и её правила + закреплённые образы + yamllint +
 # .tpl render + .env.example coverage + frontmatter
 # (skills/rules) + умолчания безопасности edge + один адрес кабинета + синтаксис
-# шелл-скриптов стека и форма расписаний.
+# шелл-скриптов стека и форма расписаний + команда агента (тест на подставном API).
 # Concise-by-default (строка на проверку + каноничный хвост):
 #   OK              — все проверки прошли/skip
 #   FAIL: <чеки>    — список упавших, exit 1
@@ -446,6 +446,20 @@ if [ ${#sh_bad[@]} -eq 0 ]; then
 else
   detail=$(printf '%s\n' "${sh_bad[@]}")
   rec "stack scripts" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"
+fi
+
+# 10. Команда агента (scripts/agent.py: make agent-login, make api, make agent-logout) — тестом на
+#     подставном API 127.0.0.1 в копии установки во временной папке: вход в псевдотерминале, cookie
+#     и Origin запросов, обновление входа параллельными запросами, выход. Живой бэкенд не нужен.
+if ! command -v python3 >/dev/null; then
+  rec "agent command" SKIP "python3 не установлен" "python3 не установлен — пропускаем"
+else
+  cap=$(python3 -I scripts/tools/agent-test.py 2>&1); rc=$?
+  case $rc in
+    0) rec "agent command" PASS "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
+    3) rec "agent command" SKIP "$cap" "$cap" ;;
+    *) rec "agent command" FAIL "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
+  esac
 fi
 
 [ "$DETAILED" = "0" ] && echo

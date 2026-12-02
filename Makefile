@@ -1,4 +1,4 @@
-.PHONY: help up down validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
+.PHONY: help up down agent-login api agent-logout validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
 
 SHELL := /usr/bin/env bash
 
@@ -29,8 +29,26 @@ up: ## локальная установка: первый запуск спро
 down: ## остановить локальную установку; база остаётся
 	@bash scripts/local.sh down
 
+# Агент шлёт запросы в API установки командой scripts/agent.py: человек один раз входит паролем, в
+# .agent-session остаётся вход, а не пароль. M, P и BODY уходят команде окружением как есть: make их
+# не раскрывает, и `$` в теле запроса остаётся `$`.
+AGENT = command -v python3 >/dev/null || { echo "ERR: командам агента нужен python3" >&2; exit 2; }; python3 -I scripts/agent.py
+unexport M P BODY
+api: export AGENT_M := $(value M)
+api: export AGENT_P := $(value P)
+api: export AGENT_BODY := $(value BODY)
+
+agent-login: ## вход агента: логин и пароль в терминале; в .agent-session (права 600) — вход, не пароль
+	@$(AGENT) login
+
+api: ## запрос агента в API установки его входом: make api [M=POST] P=/api/projects [BODY='{…}']; ответ — в stdout
+	@$(AGENT) api
+
+agent-logout: ## закрыть вход агента и удалить .agent-session
+	@$(AGENT) logout
+
 ##@ LOOP
-validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека (FORMAT=detailed)
+validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека + команда агента (FORMAT=detailed)
 	@bash scripts/tools/validate.sh $(if $(filter detailed,$(FORMAT)),--format=detailed)
 
 doctor: ## Live fail-fast preflight: compose/render/dns/env (A= --full)
@@ -65,7 +83,7 @@ render: ## envsubst для configs/**/*.tpl из .env
 #
 # Форма .env проверяется раньше, чем его прочтут compose и шелл скрипта: на строке не той
 # формы они сами печатают её кусок — хеш замка, пароль. Без .env проверять нечего.
-up down ps logs restart recreate build bump migrate restore-pg: env-form
+up down agent-login api agent-logout ps logs restart recreate build bump migrate restore-pg: env-form
 env-form:
 	@bash scripts/preflight-env.sh form
 

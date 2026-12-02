@@ -43,6 +43,9 @@ envsubst'ом (`scripts/render-configs.sh`).
 - Ротация: `JWT_SECRET` — правка `.env` и `make up`: прежние access-токены не подойдут, но входы
   останутся — их хранит база, от `JWT_SECRET` они не зависят. `POSTGRES_PASSWORD` — только вместе с
   паролем в базе: она помнит свой.
+- Вход агента — `.agent-session` в папке установки: cookie сессии с меткой агента, права 600, в git его
+  нет (`make agent-login`). Пароля в нём нет, но кто прочтёт файл, войдёт в приложение до конца срока
+  входа. Закрыть вход — `make agent-logout`.
 - Чужая переменная шелла с именем ключа `.env` в `make up` и `make down` не действует:
   `scripts/local.sh` снимает её перед compose. Порт и папку первого запуска задают `LOCAL_PORT` и
   `LOCAL_PROJECTS_DIR` из шелла.
