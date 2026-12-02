@@ -22,7 +22,7 @@ except ImportError:
     pty = None
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SCRIPTS = ("Makefile", "scripts/local.sh", "scripts/preflight-env.sh")
+SCRIPTS = ("Makefile", "scripts/local.sh", "scripts/preflight-env.sh", "scripts/account.sh", "scripts/tools/ssh.sh")
 # Почта и имя git образцового env (scripts/local.sh sample-env).
 EMAIL = "user@example.com"
 NAME = "Имя Фамилия"
@@ -212,6 +212,85 @@ def scenario(base):
     return n
 
 
+FAKE_SSH = '''import json, os, sys
+with open(os.environ["FAKE_SSH_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({"args": sys.argv[1:], "tty": os.isatty(0)}) + "\\n")
+'''
+
+
+# Сервер: .env среды prod с профилем backend и тегом — make password заводит учётную запись разовым
+# backend-seed-admin; HOST_ROLE без бэкенда и профиль без backend — отказ. Рабочая станция: .env нет —
+# make password уходит на сервер через ssh -t, пароль локально не спрашивается.
+def server_scenario(base):
+    n = 0
+    root = os.path.join(base, "server")
+    model = ["docker-compose.yml"] + ["compose/" + f for f in sorted(os.listdir(os.path.join(REPO, "compose"))) if f.endswith(".yml")]
+    for rel in SCRIPTS + tuple(model):
+        os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+        shutil.copy2(os.path.join(REPO, rel), os.path.join(root, rel))
+    def env_file(role="all", profiles="postgres,backend"):
+        with open(os.path.join(root, ".env"), "w", encoding="utf-8") as f:
+            f.write("PROJECT_NAME=acme\nENV=prod\nDOMAIN=example.com\nHOST_ROLE=%s\nCOMPOSE_PROFILES=%s\n"
+                    "BACKEND_TAG=v1.2.3\nPOSTGRES_USER=stit\nPOSTGRES_PASSWORD=pg\nPOSTGRES_DB=stit\n" % (role, profiles))
+        os.chmod(os.path.join(root, ".env"), 0o600)
+    answers = (("Логин (почта): ", EMAIL + "\n"), ("Имя (подпись правок): ", NAME + "\n"),
+               (PROMPT, PASSWORD + "\n"), (AGAIN, PASSWORD + "\n"))
+    env_file()
+    fresh_log(base)
+    p = subprocess.run(["make", "-s", "--no-print-directory", "password"], cwd=root, env=env_for(base),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    check(p.returncode != 0 and "терминале" in p.stderr.decode("utf-8", "replace") and not seeded(base),
+          "make password на сервере без терминала: код %d" % p.returncode)
+    for role, profiles, text in (("db", "postgres,backend", "HOST_ROLE=db"), ("all", "postgres", "профиля backend")):
+        env_file(role, profiles)
+        fresh_log(base)
+        code, out, _ = make_tty(root, env_for(base))
+        check(code != 0 and text in out and not seeded(base), "make password, %s: код %d, %s" % (text, code, out.strip()[-200:]))
+    n += 3
+    env_file()
+    fresh_log(base)
+    code, out, left = make_tty(root, env_for(base), answers)
+    runs = seeded(base)
+    check(code == 0 and left == 0 and "Готово: учётная запись %s" % EMAIL in out and len(runs) == 1,
+          "make password на сервере: код %d, вопросов без ответа %d, %s" % (code, left, out.strip()[-300:]))
+    args = runs[0]["args"]
+    check(args[:3] == ["compose", "--env-file", ".env"] and "compose/backend.yml" in args and "compose.local.yml" not in args
+          and args[-7:] == ["--profile", "seed-admin", "run", "--rm", "--no-deps", "-T", "backend-seed-admin"],
+          "команда seed-admin сервера: %r" % args)
+    check(runs[0]["seed"] == {"SEED_ADMIN_EMAIL": EMAIL, "SEED_ADMIN_PASSWORD": PASSWORD, "SEED_ADMIN_NAME": NAME},
+          "окружение seed-admin сервера: %r" % sorted(runs[0]["seed"]))
+    check(PASSWORD not in out and all(PASSWORD not in " ".join(c["args"]) for c in calls(base)),
+          "пароль на сервере виден в терминале или в аргументах docker")
+    n += 4
+
+    ws = os.path.join(base, "workstation")
+    for rel in SCRIPTS:
+        os.makedirs(os.path.dirname(os.path.join(ws, rel)), exist_ok=True)
+        shutil.copy2(os.path.join(REPO, rel), os.path.join(ws, rel))
+    with open(os.path.join(ws, ".env.local"), "w", encoding="utf-8") as f:
+        f.write("SSH_HOST=203.0.113.10\nSSH_USER=deploy\nPROJECT_NAME=acme\n")
+    with open(os.path.join(base, "fake-ssh.py"), "w", encoding="utf-8") as f:
+        f.write(FAKE_SSH)
+    ssh = os.path.join(base, "bin", "ssh")
+    with open(ssh, "w", encoding="utf-8") as f:
+        f.write('#!/bin/sh\nexec %s -I %s "$@"\n' % (shlex.quote(sys.executable), shlex.quote(os.path.join(base, "fake-ssh.py"))))
+    os.chmod(ssh, 0o755)
+    log = os.path.join(base, "ssh.log")
+    open(log, "w").close()
+    p = subprocess.run(["make", "-s", "--no-print-directory", "password"], cwd=ws, env=env_for(base, FAKE_SSH_LOG=log),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    with open(log, encoding="utf-8") as f:
+        check(p.returncode != 0 and not f.read().strip(), "make password с рабочей станции без терминала: код %d" % p.returncode)
+    code, out, _ = make_tty(ws, env_for(base, FAKE_SSH_LOG=log))
+    with open(log, encoding="utf-8") as f:
+        sent = [json.loads(line) for line in f if line.strip()]
+    check(code == 0 and len(sent) == 1 and sent[0]["tty"] and sent[0]["args"][0] == "-t"
+          and sent[0]["args"][-2] == "deploy@203.0.113.10" and shlex.split(sent[0]["args"][-1]) == ["bash", "-lc", "cd /opt/acme-infra && make password"]
+          and "Пароль" not in out, "make password с рабочей станции: код %d, ssh %r, %s" % (code, sent, out.strip()[-200:]))
+    n += 2
+    return n
+
+
 def main():
     if pty is None:
         print("нет модуля pty: тест — для Linux и macOS")
@@ -222,7 +301,7 @@ def main():
             return 3
     base = tempfile.mkdtemp(prefix="password-test.")
     try:
-        n = scenario(base)
+        n = scenario(base) + server_scenario(base)
     except (Failed, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as e:
         # Одной строкой: make validate показывает последнюю.
         text = str(e) if isinstance(e, Failed) else "%s: %s" % (e.__class__.__name__, e)
@@ -230,7 +309,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(base, ignore_errors=True)
-    print("проверок: %d — вопросы в терминале, логин по умолчанию, пароль только окружением seed-admin, отказы" % n)
+    print("проверок: %d — вопросы в терминале, логин по умолчанию, пароль только окружением seed-admin, отказы; сервер и ssh -t" % n)
     return 0
 
 

@@ -12,6 +12,7 @@ import os
 import select
 import shutil
 import signal
+import ssl
 import stat
 import subprocess
 import sys
@@ -51,6 +52,7 @@ class Stub:
         self.logout_status = None
         self.port = 0
         self.projects = ""
+        self.scheme = "http"
 
     def issue(self):
         self.n += 1
@@ -109,7 +111,7 @@ def handler(stub):
                                   "password_ok": body.get("password") == PASSWORD}
             else:
                 entry["body"] = body
-            own = "http://localhost:%d" % stub.port
+            own = "%s://localhost:%d" % (stub.scheme, stub.port)
             with stub.lock:
                 stub.log.append(entry)
             if entry["host"] != "localhost:%d" % stub.port:
@@ -184,19 +186,19 @@ def install(base, name, projects, port):
     return root
 
 
-def make(root, *args, cwd=None):
-    p = subprocess.run(["make", "-s", "--no-print-directory"] + list(args), cwd=cwd or root, env=clean_env(),
+def make(root, *args, cwd=None, env=None):
+    p = subprocess.run(["make", "-s", "--no-print-directory"] + list(args), cwd=cwd or root, env=env or clean_env(),
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
 
 
 # make agent-login в псевдотерминале: ответ на вопрос логина — по умолчанию, пароль — после его вопроса.
-def login_tty(root, password=PASSWORD, timeout=20):
+def login_tty(root, password=PASSWORD, timeout=20, env=None):
     pid, fd = pty.fork()
     if pid == 0:
         try:
             os.chdir(root)
-            os.execvpe("make", ["make", "-s", "--no-print-directory", "agent-login"], clean_env())
+            os.execvpe("make", ["make", "-s", "--no-print-directory", "agent-login"], env or clean_env())
         finally:
             os._exit(127)
     script = [(("[%s]: " % EMAIL).encode("utf-8"), b"\n"), ("Пароль: ".encode("utf-8"), password.encode("utf-8") + b"\n")]
@@ -371,6 +373,109 @@ def scenario(stub, base):
     return n
 
 
+# Временный CA и сертификат localhost подставного HTTPS: ca — доверенный (SSL_CERT_FILE команды), other — чужой.
+def tls_files(base):
+    d = os.path.join(base, "tls")
+    os.makedirs(d)
+
+    def openssl(*args):
+        subprocess.run(["openssl"] + list(args), cwd=d, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    for ca in ("ca", "other"):
+        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", ca + ".key", "-out", ca + ".pem", "-days", "1",
+                "-subj", "/CN=agent-test " + ca, "-addext", "basicConstraints=critical,CA:TRUE",
+                "-addext", "keyUsage=critical,keyCertSign")
+    openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "srv.key", "-out", "srv.csr", "-subj", "/CN=localhost")
+    with open(os.path.join(d, "ext"), "w", encoding="utf-8") as f:
+        f.write("subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n")
+    openssl("x509", "-req", "-in", "srv.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "srv.pem",
+            "-days", "1", "-extfile", "ext")
+    return d
+
+
+# Сервер: папка хаба без .env, адрес кабинета — APP_URL в .env.local; подставной API — по HTTPS.
+def server_scenario(base):
+    tls = tls_files(base)
+    stub = Stub()
+    stub.scheme = "https"
+    stub.projects = "/srv/projects"
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler(stub))
+    server.daemon_threads = True
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(os.path.join(tls, "srv.pem"), os.path.join(tls, "srv.key"))
+    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    server.handle_error = lambda *args: None
+    stub.port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    own = "https://localhost:%d" % stub.port
+    n = 0
+    try:
+        hub = os.path.join(base, "hub")
+        os.makedirs(os.path.join(hub, "scripts"))
+        for rel in FILES:
+            shutil.copy2(os.path.join(REPO, rel), os.path.join(hub, rel))
+        with open(os.path.join(hub, ".env.local"), "w", encoding="utf-8") as f:
+            f.write("SSH_HOST=203.0.113.10\nAPP_URL=%s\nAPP_LOGIN=%s\n" % (own, EMAIL))
+        trusted = dict(clean_env(), SSL_CERT_FILE=os.path.join(tls, "ca.pem"))
+        foreign = dict(clean_env(), SSL_CERT_FILE=os.path.join(tls, "other.pem"))
+
+        code, text = login_tty(hub, env=foreign)
+        check(code != 0 and "сертификат" in text and not stub.calls("/api/auth/login")
+              and not os.path.exists(os.path.join(hub, ".agent-session")),
+              "вход в сервер с чужим сертификатом: код %d, %s" % (code, text.strip()[-200:]))
+        code, text = login_tty(hub, env=trusted)
+        check(code == 0, "make agent-login в сервер: код %d, %s" % (code, text.strip()[-300:]))
+        login = stub.calls("/api/auth/login")[-1]
+        check(login["login"] == {"email": EMAIL, "agent": True, "password_ok": True} and login["origin"] is None
+              and login["host"] == "localhost:%d" % stub.port, "вход в сервер: %r" % login)
+        check(session_of(hub) == {"access_token": stub.access, "refresh_token": stub.refresh},
+              "в .agent-session хаба не вход из ответа")
+        n += 3
+
+        body = json.dumps({"org": "acme", "name": "Acme", "strategy": stub.projects + "/acme"})
+        rc, out, err = make(hub, "api", "M=POST", "P=/api/projects", "BODY=" + body, env=trusted)
+        last = stub.log[-1]
+        check(rc == 0 and last["origin"] == own and last["host"] == "localhost:%d" % stub.port
+              and last["cookies"] == ["access_token"], "POST в сервер: код %d, %r %s" % (rc, last, err.strip()))
+        rc, out, err = make(hub, "api", "P=/api/projects", env=foreign)
+        check(rc != 0 and "сертификат" in err, "запрос с чужим сертификатом: код %d, %s" % (rc, err.strip()))
+        rc, out, err = make(hub, "agent-logout", env=trusted)
+        check(rc == 0 and not os.path.exists(os.path.join(hub, ".agent-session")) and stub.access is None,
+              "выход из сервера: код %d, %s %s" % (rc, out, err))
+        n += 3
+
+        for url, text in (("http://localhost:%d" % stub.port, "https://"), (own + "/cabinet", "без пути"), ("", "APP_URL")):
+            with open(os.path.join(hub, ".env.local"), "w", encoding="utf-8") as f:
+                f.write("APP_URL=%s\n" % url if url else "SSH_HOST=203.0.113.10\n")
+            before = len(stub.log)
+            rc, out, err = make(hub, "api", "P=/api/projects", env=trusted)
+            check(rc != 0 and text in err and len(stub.log) == before, "APP_URL=%r: код %d, %s" % (url, rc, err.strip()))
+            n += 1
+        # Порт 443 в Origin не пишется; make rebuild с адресом сервера — отказ.
+        with open(os.path.join(hub, ".env.local"), "w", encoding="utf-8") as f:
+            f.write("APP_URL=https://app.example.com:443\n")
+        probe = ("import importlib.util; s = importlib.util.spec_from_file_location('agent', %r); m = "
+                 "importlib.util.module_from_spec(s); s.loader.exec_module(m); i = m.Install(); "
+                 "print(i.origin, i.host, i.port)" % os.path.join(hub, "scripts", "agent.py"))
+        p = subprocess.run([sys.executable, "-I", "-c", probe], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        check(p.stdout.decode("utf-8").split() == ["https://app.example.com", "app.example.com", "443"],
+              "адрес с портом 443: %s" % p.stdout.decode("utf-8", "replace").strip())
+        p = subprocess.run([sys.executable, "-I", os.path.join(hub, "scripts", "agent.py"), "rebuild-plan"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        check(p.returncode == 2 and "локальной установки" in p.stderr.decode("utf-8", "replace"),
+              "rebuild-plan с адресом сервера: код %d" % p.returncode)
+        n += 2
+        with open(os.path.join(hub, ".env"), "w", encoding="utf-8") as f:
+            f.write("ENV=prod\n")
+        rc, out, err = make(hub, "api", "P=/api/projects", env=trusted)
+        check(rc != 0 and "с рабочей станции" in err, "вход агента на сервере с .env: код %d, %s" % (rc, err.strip()))
+        n += 1
+    finally:
+        server.shutdown()
+        server.server_close()
+    return n
+
+
 def main():
     if pty is None:
         print("нет модуля pty: тест — для Linux и macOS")
@@ -387,6 +492,8 @@ def main():
     base = tempfile.mkdtemp(prefix="agent-test.")
     try:
         n = scenario(stub, base)
+        if shutil.which("openssl"):
+            n += server_scenario(base)
     except (Failed, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as e:
         # Одной строкой: make validate показывает последнюю.
         text = str(e) if isinstance(e, Failed) else "%s: %s" % (e.__class__.__name__, e)
@@ -396,7 +503,8 @@ def main():
         server.shutdown()
         server.server_close()
         shutil.rmtree(base, ignore_errors=True)
-    print("проверок: %d — вход в терминале, запросы make api, обновление входа, выход" % n)
+    print("проверок: %d — вход в терминале, запросы make api, обновление входа, выход; сервер — по HTTPS%s"
+          % (n, "" if shutil.which("openssl") else " не проверен: нет openssl"))
     return 0
 
 

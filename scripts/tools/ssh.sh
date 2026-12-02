@@ -11,6 +11,8 @@
 #   restart SVC  — ssh + make restart SVC=<name>
 #   logs SVC     — ssh + tail логов одного сервиса (без follow)
 #   exec CMD     — произвольная команда в /opt/<project>-infra/
+#   tty CMD      — команда в /opt/<project>-infra/ с терминалом (ssh -t): для вербов, которые спрашивают
+#                  человека, — make password; ввод идёт в терминал команды на сервере, а не в аргументы
 #
 # exec — канон произвольной команды на VPS (задокументированное исключение
 # make-first). Команду передавай ОДНОЙ строкой в кавычках — она уходит на VPS
@@ -23,9 +25,9 @@ cd "$(dirname "$0")/../.."
 
 # usage — до резолва connection (работает без .env.local).
 case "${1:-}" in
-  status|smoke|deploy|restart|logs|exec) ;;
+  status|smoke|deploy|restart|logs|exec|tty) ;;
   *)
-    echo "usage: $0 {status|smoke|deploy|restart SVC|logs SVC|exec '<command>'}" >&2
+    echo "usage: $0 {status|smoke|deploy|restart SVC|logs SVC|exec '<command>'|tty '<command>'}" >&2
     exit 2
     ;;
 esac
@@ -102,6 +104,12 @@ case "${1:-}" in
     shift
     [ $# -gt 0 ] || { echo "usage: $0 exec '<command>'" >&2; exit 2; }
     run_dir "$*"
+    ;;
+  tty)
+    shift
+    [ $# -gt 0 ] || { echo "usage: $0 tty '<command>'" >&2; exit 2; }
+    [ -t 0 ] || { echo "ERR: команда спрашивает человека: запустите её в терминале" >&2; exit 2; }
+    ssh -t "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" "bash -lc $(printf '%q' "cd $REMOTE_DIR && $*")"
     ;;
   *)
     echo "usage: $0 {status|smoke|deploy|restart SVC|logs SVC|exec '<command>'}" >&2

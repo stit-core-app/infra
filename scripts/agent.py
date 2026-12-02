@@ -19,7 +19,9 @@
 #
 # Соединение — с 127.0.0.1:LOCAL_PORT и Host localhost: вход установки принимает только его. Cookie
 # входа — с Secure, а адрес — http, поэтому cookie команда шлёт заголовком сама. Изменяющему запросу
-# с cookie — Origin адреса установки: без него бэкенд отвечает 403 ORIGIN_NOT_ALLOWED. Refresh
+# с cookie — Origin адреса установки: без него бэкенд отвечает 403 ORIGIN_NOT_ALLOWED. Сервер — из папки
+# хаба на рабочей станции: .env там нет, адрес кабинета — APP_URL в .env.local (https://app.<домен>),
+# соединение — HTTPS с проверкой сертификата по хранилищу системы, Host и Origin — этого адреса. Refresh
 # одноразовый: обновление идёт под замком .agent-session.lock, и параллельные запросы берут вход
 # последнего ответа. Токены команда не печатает.
 #
@@ -31,12 +33,14 @@ import json
 import os
 import re
 import socket
+import ssl
 import stat
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV_FILE = os.path.join(ROOT, ".env")
+ENV_LOCAL = os.path.join(ROOT, ".env.local")
 SESSION = os.path.join(ROOT, ".agent-session")
 LOCK = SESSION + ".lock"
 COOKIES = ("access_token", "refresh_token")
@@ -44,7 +48,7 @@ METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 AUTH_TIMEOUT = 30
 # Загрузка карт проверяет каждую утилитой слоя: ответ может идти минуты.
 API_TIMEOUT = 300
-NEED_LOGIN = "нужен вход человека: make agent-login в терминале, в папке установки"
+NEED_LOGIN = "нужен вход человека: make agent-login в терминале, в этой папке"
 
 
 class Stop(Exception):
@@ -60,12 +64,12 @@ def say(text):
 
 
 # Значение ключа — последняя строка KEY=… без обрамляющих кавычек, как val() в scripts/local.sh.
-def env_values():
+def env_values(path):
     try:
-        with open(ENV_FILE, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except FileNotFoundError:
-        raise Stop(2, "установки в этой папке нет: нет .env. Поставить — make up.")
+        return None
     values = {}
     for line in lines:
         m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
@@ -79,18 +83,43 @@ def env_values():
 
 class Install:
     def __init__(self):
-        env = env_values()
+        env = env_values(ENV_FILE)
+        if env is None:
+            self.server(env_values(ENV_LOCAL) or {})
+            return
         if env.get("ENV") != "local":
-            raise Stop(2, "в этой папке .env серверной среды (ENV=%s), а вход агента — команда локальной "
-                          "установки." % env.get("ENV", ""))
+            raise Stop(2, "в этой папке .env серверной среды (ENV=%s): агент входит в сервер с рабочей станции, "
+                          "из папки хаба — адрес кабинета APP_URL в .env.local." % env.get("ENV", ""))
         port = env.get("LOCAL_PORT", "")
         if not re.fullmatch(r"[1-9][0-9]{3,4}", port) or not 1024 <= int(port) <= 65535:
             raise Stop(2, "LOCAL_PORT в .env — не порт от 1024 до 65535: поправьте .env и запустите make up.")
-        self.port = int(port)
+        self.secure = False
+        self.address, self.port = "127.0.0.1", int(port)
         self.host = "localhost:%d" % self.port
         self.origin = "http://" + self.host
         self.projects = env.get("LOCAL_PROJECTS_DIR", "")
         self.email = env.get("LOCAL_GIT_EMAIL", "")
+        self.down = "приложение не отвечает на %s: запустите make up, состояние — make ps." % self.origin
+
+    # Сервер: адрес кабинета — https://<имя>[:порт], без пути; его /api — бэкенду.
+    def server(self, local):
+        url = local.get("APP_URL", "")
+        if not url:
+            raise Stop(2, "установки в этой папке нет: нет .env. Поставить — make up; сервер — адрес кабинета "
+                          "APP_URL=https://app.<домен> в .env.local папки хаба.")
+        m = re.fullmatch(r"https://([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:([1-9][0-9]{0,4}))?/?",
+                         url)
+        if not m or (m.group(6) and int(m.group(6)) > 65535):
+            raise Stop(2, "APP_URL в .env.local — не адрес кабинета https://<имя>[:порт] без пути: %s" % url)
+        self.secure = True
+        self.address = m.group(1)
+        self.port = int(m.group(6) or 443)
+        # Порт 443 браузер в Origin не пишет: с ним Origin не совпал бы с адресом кабинета у бэкенда.
+        self.host = m.group(1) + (":%d" % self.port if self.port != 443 else "")
+        self.origin = "https://" + self.host
+        self.projects = ""
+        self.email = local.get("APP_LOGIN", "")
+        self.down = "сервер не отвечает на %s: состояние — make status." % self.origin
 
 
 def request(inst, method, path, body=None, cookie=None, timeout=API_TIMEOUT):
@@ -102,15 +131,21 @@ def request(inst, method, path, body=None, cookie=None, timeout=API_TIMEOUT):
         # Браузер ставит Origin изменяющему запросу, и бэкенд без него cookie сессии не принимает.
         if method != "GET":
             headers["Origin"] = inst.origin
-    conn = http.client.HTTPConnection("127.0.0.1", inst.port, timeout=timeout)
+    if inst.secure:
+        conn = http.client.HTTPSConnection(inst.address, inst.port, timeout=timeout,
+                                           context=ssl.create_default_context())
+    else:
+        conn = http.client.HTTPConnection(inst.address, inst.port, timeout=timeout)
     try:
         conn.request(method, path, body=body, headers=headers)
         resp = conn.getresponse()
         return resp.status, resp.msg, resp.read()
     except socket.timeout:
         raise Stop(1, "приложение не ответило за %d с: состояние — make ps, логи — make logs SVC=backend." % timeout)
+    except ssl.SSLError as e:
+        raise Stop(1, "сертификат %s не прошёл проверку (%s): запрос не отправлен." % (inst.origin, getattr(e, "reason", e)))
     except (OSError, http.client.HTTPException):
-        raise Stop(1, "приложение не отвечает на %s: запустите make up, состояние — make ps." % inst.origin)
+        raise Stop(1, inst.down)
     finally:
         conn.close()
 
@@ -235,7 +270,7 @@ def login(inst):
     check_place(inst)
     if not sys.stdin.isatty():
         raise Stop(2, "вход агента — только в терминале: логин и пароль вводит человек. Запустите make "
-                      "agent-login в терминале, в папке установки.")
+                      "agent-login в терминале, в этой папке.")
     print("Вход агента: логин и пароль — как в кабинете. Пароль не записывается, в .agent-session остаётся вход.")
     email = ask_email(inst.email)
     password = getpass.getpass("Пароль: ")
@@ -445,7 +480,10 @@ def main(argv):
             "make agent-logout, make rebuild")
         return 2
     try:
-        return commands[argv[1]](Install())
+        inst = Install()
+        if inst.secure and argv[1].startswith("rebuild-"):
+            raise Stop(2, "make rebuild — команда локальной установки, а здесь адрес сервера.")
+        return commands[argv[1]](inst)
     except Stop as e:
         say("ERR: " + e.text)
         return e.code

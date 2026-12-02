@@ -151,6 +151,11 @@ make ship          # commit + check + push + (на main) ssh-deploy
 `make bump SVC=frontend TAG=vX.Y.Z`; затем `make accept SVC=frontend` — код 0. Порядок —
 `docs/reference/ecosystem.md § Handoff-блок релиза`, «Первый релиз кабинета на среде».
 
+**Учётная запись и агент** — после бэкенда. Учётную запись заводит `make password` человеком в терминале: на
+сервере, где бэкенд (`HOST_ROLE` `all` или `edge`), или с рабочей станции — через `ssh -t`. Повтор с тем же
+логином задаёт пароль заново и закрывает все входы, с другим — отказ. Агент входит по HTTPS из хаба:
+`APP_URL=https://app.<домен>` в `.env.local`, затем `make agent-login` человеком в терминале.
+
 **Сайт** (`<org>/site`, профиль `site`) выкатывается тегом из registry: секция `profile site` в `.env`
 (на не-прод среде — ещё замок `STAGING_BASIC_AUTH_USERS` и `make deploy`), затем `site` в
 `COMPOSE_PROFILES` и сразу `make bump SVC=site TAG=vX.Y.Z` — он ставит `SITE_TAG` и ждёт healthy; затем

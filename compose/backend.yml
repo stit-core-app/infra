@@ -75,6 +75,29 @@ services:
       traefik.http.routers.backend.middlewares: crowdsec@file,secure-headers@file,rate-limit@file
       traefik.http.services.backend.loadbalancer.server.port: "8080"
 
+  # Учётная запись приложения — разовым запуском из make password, человеком в терминале на сервере, где
+  # бэкенд. Логин и пароль — окружением самой команды, в .env и аргументах их нет. Первый запуск заводит
+  # учётную запись, повтор с тем же логином задаёт пароль заново, снимает блокировку и закрывает все сессии,
+  # с другим логином — отказ, код 1. С compose up вместе со стеком не поднимается: свой профиль.
+  backend-seed-admin:
+    image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/backend:${BACKEND_TAG}
+    container_name: backend-seed-admin
+    restart: "no"
+    profiles: [seed-admin]
+    entrypoint: ["/seed-admin"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      <<: *backend-pg
+      APP_ENV: ${ENV}
+      SEED_ADMIN_EMAIL:
+      SEED_ADMIN_PASSWORD:
+      SEED_ADMIN_NAME:
+    networks:
+      - backend-net
+
   backend-migrate:
     # Миграции — init-контейнером того же тега, что api: проходят до его старта
     # (depends_on выше), повторный прогон на той же схеме ничего не меняет.
