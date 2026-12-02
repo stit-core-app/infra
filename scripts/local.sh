@@ -83,7 +83,7 @@ COMPOSE_PROFILES=postgres,backend,frontend
 $(env_line LOCAL_PORT "$1")
 # Папка проектов: приложение видит её по тому же пути, читает и пишет в неё только файлы карт.
 $(env_line LOCAL_PROJECTS_DIR "$2")
-# От чьего имени приложение читает и пишет файлы (id -u, id -g).
+# От чьего имени приложение читает и пишет файлы (id -u, id -g): файлы карт принадлежат ему.
 $(env_line LOCAL_UID "$3")
 $(env_line LOCAL_GID "$4")
 # Имя и почта из git — для учётной записи: её имя и логин по умолчанию.
@@ -269,7 +269,7 @@ first_run() {
 
   content=$(render_env "$port" "$dir" "$(id -u)" "$(id -g)" "$git_name" "$git_email" "$(secret)" "$(secret)")
   (umask 077 && printf '%s\n' "$content" >.env)
-  echo "Создан .env (права 600). Папка проектов — $dir, файлы читает $(id -un) ($(id -u):$(id -g)), имя учётной записи — $git_name."
+  echo "Создан .env (права 600). Папка проектов — $dir, файлы читает и пишет $(id -un) ($(id -u):$(id -g)), имя учётной записи — $git_name."
 }
 
 db() { compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d "$(val POSTGRES_DB)" -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }

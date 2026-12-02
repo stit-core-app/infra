@@ -235,7 +235,7 @@ case "$bots_status" in
 esac
 
 # 10. Локальная установка: секреты и вход агента читает только её хозяин, папка проектов на месте и
-#     доступна, а файлы в ней приложение читает от имени того, кто его поднимает.
+#     доступна, а файлы в ней приложение читает и пишет от имени того, кто его поднимает.
 if [ "$local_env" = 0 ]; then
   st "local install" SKIP "не локальная установка"
 elif [ "$env_rc" -ne 0 ]; then
@@ -250,7 +250,7 @@ else
     { [ -d "${LOCAL_PROJECTS_DIR:-}" ] && [ -r "${LOCAL_PROJECTS_DIR:-}" ] && [ -w "${LOCAL_PROJECTS_DIR:-}" ]; } ||
       echo "папки проектов нет или в неё нельзя писать (LOCAL_PROJECTS_DIR)"
     [ "${LOCAL_UID:-}:${LOCAL_GID:-}" = "$(id -u):$(id -g)" ] ||
-      echo "файлы читает другой пользователь (LOCAL_UID, LOCAL_GID): нужен $(id -u):$(id -g)"
+      echo "файлы читает и пишет другой пользователь (LOCAL_UID, LOCAL_GID): нужен $(id -u):$(id -g)"
   )
   if [ -z "$bad" ]; then
     st "local install" PASS

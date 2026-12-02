@@ -19,8 +19,9 @@
 #     домашняя, на запись и по тому же пути;
 #   - имя проекта — из scripts/local.sh, по нему названы контейнеры, сети и тома, и все они свои;
 #   - образы приложения — из ghcr.io с тегом версии, у бэкенда, миграций и учётной записи он один;
-#   - бэкенд работает не от root и не в группе root, корень у него только для чтения, /tmp — tmpfs,
-#     привилегий нет; он знает адрес кабинета, APP_ENV у него и учётной записи — prod;
+#   - бэкенд работает от LOCAL_UID и LOCAL_GID из .env — файлы карт, которые он пишет, получают
+#     этого владельца, — не от root и не в группе root; корень у него только для чтения, /tmp —
+#     tmpfs, привилегий нет; он знает адрес кабинета, APP_ENV у него и учётной записи — prod;
 #   - ключей GIT_* у бэкенда нет: git и хуки проектов он не запускает;
 #   - логина и пароля учётной записи в модели нет;
 #   - вход настроен только файлами и отвечает только на Host localhost: /api и подпути — бэкенд
@@ -199,11 +200,15 @@ for name, svc in sorted(services.items()):
 if len(tags) > 1:
     bad.append("backend, backend-migrate и backend-seed-admin — разных версий: " + ", ".join(sorted(tags)))
 
-# Бэкенд. Группа процесса — не root: так велит контракт образа, его файлы принадлежат root. Корень —
-# только для чтения, запись — в tmpfs /tmp: образ пишет только туда.
+# Бэкенд. Процесс — от UID и GID человека из .env: файлы карт в папке проектов получают его
+# владельцем, а не пользователя образа. Группа процесса — не root: так велит контракт образа, его
+# файлы принадлежат root. Корень — только для чтения, запись — в tmpfs /tmp: образ пишет только туда.
 backend = services.get("backend") or {}
-if not re.fullmatch(r"[1-9]\d*:[1-9]\d*", str(backend.get("user", ""))):
-    bad.append("backend: user — не UID:GID человека или группа — root (GID 0)")
+user = str(backend.get("user", ""))
+if user != os.environ["OWNER"]:
+    bad.append("backend: user — не LOCAL_UID:LOCAL_GID из .env: файлы карт получат не владельца папки проектов")
+elif not re.fullmatch(r"[1-9]\d*:[1-9]\d*", user):
+    bad.append("backend: user — root или группа root (UID или GID 0)")
 if not (backend.get("read_only") is True and "/tmp" in (backend.get("tmpfs") or [])
         and backend.get("cap_drop") == ["ALL"] and "no-new-privileges:true" in (backend.get("security_opt") or [])):
     bad.append("backend: нужны read_only: true, tmpfs /tmp, cap_drop: [ALL] и no-new-privileges (compose/backend.yml)")
@@ -423,7 +428,11 @@ PY
 # Предупреждения compose — отдельно от модели: в них имена ключей, которых нет в env-файле.
 PROJECT=$(bash scripts/local.sh sample-env | sed -n 's/^PROJECT_NAME=//p')
 PROFILES=$(sed -n 's/^COMPOSE_PROFILES=//p' "$env_file" | tail -n 1 | tr -d "\"'")
-export PROJECT PROFILES
+# Чьим UID и GID бэкенду работать — LOCAL_UID:LOCAL_GID из .env; секретов в них нет.
+OWNER=$(for key in LOCAL_UID LOCAL_GID; do
+  sed -n "s/^$key=//p" "$env_file" | tail -n 1 | tr -d "\"'"
+done | paste -sd: -)
+export PROJECT PROFILES OWNER
 exec 4>&1
 err=$({ bash scripts/local.sh config "$env_file" | check >&4; } 2>&1)
 rc=$?
