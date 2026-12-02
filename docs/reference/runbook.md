@@ -89,7 +89,7 @@ Env бэкенд проверяет на старте: отказ — запис
 - **Пуст ключ секции `profile backend`** (`JWT_SECRET`, `AUDIT_RETENTION_DAYS`) — «Сервис падает на пустых секретах». `JWT_SECRET` из примеров репо бэкенда вне `ENV=dev` бэкенд тоже отвергает: новый — `openssl rand -hex 64`.
 - **Шина** — бэкенд ждёт healthy `nats` (`depends_on`) и без JetStream (`-js` в `compose/nats.yml`) не стартует: `make logs SVC=nats`.
 - **`natskit: no stream covers subjects`** — в `NATS_JS_STREAM_NAMES` (`compose/backend.yml`) нет стрима домена, который публикует события. Список стримов — из handoff релиза бэкенда, у stit-core-app — `user`.
-- **`read-only file system`** — бэкенд пишет мимо `/tmp`: корень у него только для чтения (`compose/backend.yml`), запись — только в tmpfs `/tmp`. Другая папка для записи — правка контракта образа, задача `<org>/backend`.
+- **`read-only file system`** — бэкенд пишет мимо `/tmp`: корень у него только для чтения (`compose/backend.yml`), запись — в tmpfs `/tmp`, а у локальной установки ещё в папку проектов, только файлы карт. Другая папка для записи — правка контракта образа, задача `<org>/backend`.
 
 ## Выкатка бэкенда: миграции и откат
 
