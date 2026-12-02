@@ -87,8 +87,8 @@ Env бэкенд проверяет на старте: отказ — запис
 
 - **PG_DSN ошибка:** проверь `POSTGRES_*` в `.env` на VPS (PG_DSN собирается интерполяцией в `compose/backend.yml`). Пустой пароль → заполни секцию profile postgres и `make deploy`.
 - **Пуст ключ секции `profile backend`** (`JWT_SECRET`, `AUDIT_RETENTION_DAYS`) — «Сервис падает на пустых секретах». `JWT_SECRET` из примеров репо бэкенда вне `ENV=dev` бэкенд тоже отвергает: новый — `openssl rand -hex 64`.
-- **`logmail: the log mailer runs in APP_ENV=dev only`** — среда не `dev` (`APP_ENV` бэкенда — `ENV` из `.env`), а у эталона бэкенда только dev-заглушка писем: вне `dev` ему нужен Mailer форка — задача `<org>/backend`.
 - **Шина** — бэкенд ждёт healthy `nats` (`depends_on`) и без JetStream (`-js` в `compose/nats.yml`) не стартует: `make logs SVC=nats`.
+- **`natskit: no stream covers subjects`** — в `NATS_JS_STREAM_NAMES` (`compose/backend.yml`) нет стрима домена, который публикует события. Список стримов — из handoff релиза бэкенда, у stit-core-app — `user`.
 
 ## Выкатка бэкенда: миграции и откат
 

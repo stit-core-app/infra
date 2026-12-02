@@ -20,8 +20,7 @@ services:
     # правит здесь.
     environment:
       <<: *backend-pg
-      # Только dev пускает небезопасное — cookie без Secure, dev-заглушку писем; вне dev
-      # бэкенд с ними не стартует.
+      # Только dev пускает небезопасное — cookie без Secure: вне dev бэкенд с ней не стартует.
       APP_ENV: ${ENV}
       JWT_SECRET: ${JWT_SECRET}
       # aud access-токенов — имя сервиса: сервисы на общем JWT_SECRET не принимают токены
@@ -38,7 +37,7 @@ services:
       # Стрим на домен-публикатор: без JetStream или стрима любого из них бэкенд не стартует.
       NATS_URL: nats://nats:4222
       NATS_JETSTREAM_ENABLED: "true"
-      NATS_JS_STREAM_NAMES: user,verification
+      NATS_JS_STREAM_NAMES: user
       # Коллектора телеметрии в стеке нет, а включённая без него телеметрия роняет старт.
       OTEL_SDK_DISABLED: "true"
     depends_on:

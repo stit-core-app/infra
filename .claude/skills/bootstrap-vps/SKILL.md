@@ -189,7 +189,7 @@ make ship
 логинится в registry: оператор сам выполняет на VPS `docker login <REGISTRY_HOST>` с PAT из Gitea
 (PAT в чат не попадает — rule `env-local`); секция `profile backend` (с профилем `postgres`), затем `backend` в
 `COMPOSE_PROFILES` и сразу `make bump SVC=backend TAG=<tag>` — он ставит `BACKEND_TAG` и гоняет миграции нового
-тега раньше api. Вне `ENV=dev` эталону бэкенда нужен Mailer форка (runbook, «Backend в restart-loop»).
+тега раньше api. Бэкенд не стартует — runbook, «Backend в restart-loop».
 
 **Frontend** (кабинет, `<org>/frontend`) — после бэкенда: его API — `/api` того же адреса. Секция
 `profile frontend` в `.env`, затем `frontend` в `COMPOSE_PROFILES` и сразу `make bump SVC=frontend TAG=<tag>`;

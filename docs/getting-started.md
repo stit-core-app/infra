@@ -144,8 +144,7 @@ make ship          # commit + check + push + (на main) ssh-deploy
 
 **Бэкенд** (`<org>/backend`, профиль `backend`): секция `profile backend` в `.env` (с профилем `postgres`), затем
 `backend` в `COMPOSE_PROFILES` и сразу `make bump SVC=backend TAG=vX.Y.Z` — миграции нового тега идут раньше api,
-шина `nats` поднимается вместе с ним. Вне `ENV=dev` эталону бэкенда нужен Mailer форка
-(`docs/reference/runbook.md § Backend в restart-loop`).
+шина `nats` поднимается вместе с ним. Не стартует — `docs/reference/runbook.md § Backend в restart-loop`.
 
 **Кабинет** (`<org>/frontend`, профиль `frontend`) — после бэкенда: его API — `/api` того же адреса. Запись
 `app.<домен>`, секция `profile frontend` в `.env`, затем `frontend` в `COMPOSE_PROFILES` и сразу
