@@ -247,8 +247,8 @@ else
     [ -n "$(find .env -perm 600)" ] || echo "права .env — не 600: chmod 600 .env"
     [ ! -e .agent-session ] || [ -n "$(find .agent-session -perm 600)" ] ||
       echo "права .agent-session — не 600: chmod 600 .agent-session"
-    { [ -d "${LOCAL_PROJECTS_DIR:-}" ] && [ -r "${LOCAL_PROJECTS_DIR:-}" ]; } ||
-      echo "папки проектов нет или её нельзя читать (LOCAL_PROJECTS_DIR)"
+    { [ -d "${LOCAL_PROJECTS_DIR:-}" ] && [ -r "${LOCAL_PROJECTS_DIR:-}" ] && [ -w "${LOCAL_PROJECTS_DIR:-}" ]; } ||
+      echo "папки проектов нет или в неё нельзя писать (LOCAL_PROJECTS_DIR)"
     [ "${LOCAL_UID:-}:${LOCAL_GID:-}" = "$(id -u):$(id -g)" ] ||
       echo "файлы читает другой пользователь (LOCAL_UID, LOCAL_GID): нужен $(id -u):$(id -g)"
   )

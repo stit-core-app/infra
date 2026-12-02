@@ -196,7 +196,7 @@ use_projects_dir() {
   case "$home/" in
     "${real%/}/"*) echo "Нужна папка с проектами, а не вся домашняя папка: приложение прочтёт её целиком."; return 1 ;;
   esac
-  [ -r "$path" ] || { echo "Нет прав на чтение: $path"; return 1; }
+  { [ -r "$path" ] && [ -w "$path" ]; } || { echo "Нет прав на чтение и запись: $path"; return 1; }
   env_line LOCAL_PROJECTS_DIR "$path" >/dev/null ||
     { echo "В пути есть и одинарная кавычка, и знак \", \$, \` или \\ — переименуйте папку: $path"; return 1; }
   dir=$path

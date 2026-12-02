@@ -23,8 +23,8 @@ blocked-by: образы backend и frontend v0.1.0 в GHCR — для живо�
 - `seed-admin` с адресом учётной записи задаёт пароль заново, снимает блокировку и закрывает все сессии; с другим
   адресом — код 1, запись не меняется (`EnsureAdmin` в `../backend/internal/domain/user/usecase.go`).
 - Строки паспортов со `status: stable` меняются только словом владельца. Оно есть на три решения: печать PDF — из
-  кабинета браузером, образ — distroless без Chromium; папка проектов — бэкенду только на чтение, пока он не пишет
-  файлы карт; первый выпуск — только linux/amd64.
+  кабинета браузером, образ — distroless без Chromium; папка проектов — бэкенду на запись: он пишет только файлы
+  карт, git не трогает; первый выпуск — только linux/amd64.
 
 ## Не входит
 - Команда входа агента — пункт `local-agent-login` бэклога, свой план.
@@ -42,19 +42,21 @@ blocked-by: образы backend и frontend v0.1.0 в GHCR — для живо�
   - Подтверждено: `scripts/local.sh config` на образцовом env → у `backend` `read_only` true, `tmpfs` ["/tmp"],
     `cap_drop` ["ALL"], `security_opt` ["no-new-privileges:true"], `user` "1000:1000"; `validate-local.sh` на нём
     же с `LOCAL_GID=0` → `backend: user — не UID:GID человека или группа — root (GID 0)`, код 1; `make validate` → OK
-- [x] **AC3** — Папка проектов смонтирована в бэкенд только на чтение; первый запуск и `make doctor` ждут права на
-  чтение, а не на запись. Проверка: `make validate` → OK, строка `local rules` — PASS
+- [x] **AC3** — Папка проектов смонтирована в бэкенд на запись; первый запуск и `make doctor` ждут права на чтение и
+  запись. Проверка: `make validate` → OK, строка `local rules` — PASS
   - Подтверждено: `make validate` → `local rules PASS (образцовый env установки)`, `OK`; `scripts/local.sh config`
-    на образцовом env → у bind папки проектов `"read_only": true`; правило `на запись` на этой модели → FAIL, код 1
+    на образцовом env → у bind папки проектов `read_only` нет; копия с `read_only: true` → `backend: папка проектов
+    должна монтироваться один раз, на запись и по тому же пути`, код 1; первый запуск на папке 555 → `Нет прав на
+    чтение и запись`, код 1
 - [x] **AC4** — Тексты о повторном `seed-admin`, runbook, бэклог и память скиллов — по блокам бэкенда.
   Проверка: `make plan-check` → OK; `git grep -n 'снимает блокировку'` → строки установки, правил и бэклога
   - Подтверждено: `make plan-check` → `OK: планов 1, предупреждений 0`; `git grep -n 'снимает блокировку'` →
     `compose.local.yml:81`, `.claude/rules/secrets-and-env.md:41`, `.claude/plans/backlog.md:9` и этот план
-- [x] **AC5** — Паспорта: образ distroless без Chromium, папка проектов на чтение, повторный `seed-admin`, только
+- [x] **AC5** — Паспорта: образ distroless без Chromium, папка проектов на запись, повторный `seed-admin`, только
   linux/amd64. Проверка: `make project-check` → OK;
-  `git grep -n -E 'amd64 и arm64|не distroless|смонтирована на запись|запуск меняет' -- docs/project` → пусто
+  `git grep -n -E 'amd64 и arm64|не distroless|только на чтение по тому же|запуск меняет' -- docs/project` → пусто
   - Подтверждено: `make project-check` → `OK (4 file(s) checked)`;
-    `git grep -n -E 'amd64 и arm64|не distroless|смонтирована на запись|запуск меняет' -- docs/project` → пусто, код 1
+    `git grep -n -E 'amd64 и arm64|не distroless|только на чтение по тому же|запуск меняет' -- docs/project` → пусто, код 1
 - [ ] **AC6** — Установка на образах `v0.1.0` поднимается и проходит чек-лист S6. Проверка: чек-лист S6
 
 ## Шаги
@@ -68,12 +70,13 @@ blocked-by: образы backend и frontend v0.1.0 в GHCR — для живо�
   - Сделано: `compose/backend.yml` — `read_only`, tmpfs `/tmp`, `cap_drop: [ALL]`, `no-new-privileges`;
     `validate-local.sh` держит их и группу не 0, `make up` с группой root отказывает; architecture и runbook
     (`read-only file system`); `make check` → `✓ check clean`
-- [x] **S3** — 40 мин: папка проектов только на чтение
+- [x] **S3** — 40 мин: папка проектов на запись
   - Проверка: `make check` → зелёный · Закрывает: AC3
-  - Сделано: bind папки проектов в `compose.local.yml` — `read_only: true`; `validate-local.sh` ждёт монтирование
-    только на чтение; первый `make up` и `make doctor` проверяют право на чтение (`-r`); тексты `local.sh`,
-    `doctor.sh`, README и multi-env — «читает»; `make check` → `✓ check clean`. Ветка `local install` у
-    `make doctor` в хабе не идёт (нет `.env`): её проверит S6
+  - Сделано: bind папки проектов в `compose.local.yml` — без `read_only`; `validate-local.sh` ждёт монтирование на
+    запись; первый `make up` и `make doctor` проверяют право на чтение и запись (`-r`, `-w`); паспорт бэкенда
+    (строка `stable` по слову владельца), README, runbook, multi-env и память service-deep-dive — бэкенд пишет только
+    файлы карт, git не трогает; `make check` → `✓ check clean`. Ветка `local install` у `make doctor` в хабе не идёт
+    (нет `.env`): её проверит S6
 - [x] **S4** — 30 мин: тексты `seed-admin`, runbook, бэклог, память скиллов
   - Проверка: `make check` → зелёный · Закрывает: AC4
   - Сделано: повторный `seed-admin` — в `compose.local.yml`, secrets-and-env и отказах `make up` (логин — тот же);
@@ -82,8 +85,8 @@ blocked-by: образы backend и frontend v0.1.0 в GHCR — для живо�
     образ, платформа, запуск, папка проектов; `make check` → `✓ check clean`
 - [x] **S5** — 20 мин: строки паспортов по слову владельца
   - Проверка: `make check` → зелёный; grep из AC5 → пусто · Закрывает: AC5
-  - Сделано: паспорт бэкенда — образ distroless без Chromium, PDF — кабинет браузером, папка проектов только на
-    чтение, повторный `seed-admin` по коду, linux/amd64; stack и паспорт кабинета — linux/amd64. Правки — только в
+  - Сделано: паспорт бэкенда — образ distroless без Chromium, PDF — кабинет браузером, папка проектов на запись,
+    повторный `seed-admin` по коду, linux/amd64; stack и паспорт кабинета — linux/amd64. Правки — только в
     строках со словом владельца: `backend.md` 21–26, 29–31, 34–37, 66–67, `stack.md` 117–118, `frontend.md` 22 и
     53; `status: stable` не менялся; `make check` → `✓ check clean`
 - [ ] **S6** — 1–1,5 ч: живой подъём в отдельном клоне на образах `v0.1.0`; в хабе `make up` не запускают
@@ -93,7 +96,7 @@ blocked-by: образы backend и frontend v0.1.0 в GHCR — для живо�
     `local rules` PASS.
   - Логи и схема: в `make logs SVC=backend` нет `no stream covers subjects` и `start failed`;
     `make migrate SVC=backend CMD=version` → у источника `app` версия 13.
-  - Контейнер бэкенда (`docker inspect`): `ReadonlyRootfs` — true, у папки проектов `RW` — false, `User` —
+  - Контейнер бэкенда (`docker inspect`): `ReadonlyRootfs` — true, у папки проектов `RW` — true, `User` —
     `LOCAL_UID:LOCAL_GID`.
   - Учётная запись: разовый `backend-seed-admin` с тестовыми данными; повтор с другим адресом → код 1, с тем же →
     код 0 и прежние сессии закрыты.
@@ -118,7 +121,8 @@ blocked-by: образы backend и frontend v0.1.0 в GHCR — для живо�
 - Корень бэкенда — только для чтения, `/tmp` — tmpfs, без привилегий: контракт образа это допускает, образец —
   кабинет. Умолчания размера tmpfs хватает снимку форка до 32 МиБ.
 - Печать PDF подготовки — из кабинета браузером: образ бэкенда остаётся distroless без Chromium.
-- Папка проектов — бэкенду только на чтение, пока он не пишет файлы карт: право на запись — вместе с записью карт.
+- Папка проектов — бэкенду на запись: он пишет только файлы карт временным файлом и переименованием, git не трогает,
+  коммитит человек или его агент; `stable`-строку паспорта о записи правит слово владельца.
 - Первый выпуск образов — только linux/amd64; arm64 — пункт `ghcr-images` бэклога бэкенда.
 
 ## Handoff
@@ -129,6 +133,7 @@ blocked-by: образы backend и frontend v0.1.0 в GHCR — для живо�
 
 ## Где мы сейчас
 Горизонт: S1–S5 · масштаб: шаг — коммит на зелёном `make check`.
-S1–S5 сделаны и закоммичены, не запушены: push — оркестратор с «да» владельца. Открыт S6 — живой подъём: ждёт
+S1–S5 сделаны и закоммичены, не запушены: push — оркестратор с «да» владельца. Папка проектов — бэкенду на запись
+(S3). Открыт S6 — живой подъём: ждёт
 образы backend и frontend `v0.1.0` в GHCR. Следующая работа хаба — план `local-agent-login` (команда входа агента).
 Строка паспорта бэкенда о корне только для чтения — шаг S2 плана `local-agent-login`.
