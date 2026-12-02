@@ -501,6 +501,9 @@ def test_rebuild(base, port, stub):
     order = [s.split(" ")[0] + " " + s.split(" ")[1] for s in sql(base) if s.startswith(("alter", "create", "drop", "comment"))]
     check(order == ["alter database", "create database", "comment on", "drop database"] and "init.sql" in sql(base),
           "порядок шагов базы: %r" % order)
+    # Встроенный проект заводит сам бэкенд, его подключение отвечает 409 PROJECT_BUILTIN: в план — только подключённые.
+    check(any("from projects where origin = 'connected'" in s for s in sql(base)),
+          "проекты для новой базы — не только подключённые: %r" % [s for s in sql(base) if "from projects" in s])
     seeds = [c for c in calls(base) if "backend-seed-admin" in c["args"]]
     check(len(seeds) == 1 and seeds[0]["seed"].get("SEED_ADMIN_EMAIL") == LOGIN
           and seeds[0]["seed"].get("SEED_ADMIN_PASSWORD") == PASSWORD, "seed-admin новой базы: %r" % [s["seed"].get("SEED_ADMIN_EMAIL") for s in seeds])
@@ -514,7 +517,7 @@ def test_rebuild(base, port, stub):
           "вход человека и Origin запросов: %r" % log)
     check(not os.path.exists(os.path.join(root, SESSION)), "файл входа агента прежней базы остался")
     check(all(PASSWORD not in " ".join(c["args"]) for c in calls(base)), "пароль — в аргументах docker")
-    n += 7
+    n += 8
 
     # Оборванная сборка: копия прежней базы есть, новая не отмечена — make rebuild сначала возвращает копию.
     state(base, {DB: {"id": 7, "mark": ""}, OLD: {"id": 1, "mark": "seed-admin"}})
