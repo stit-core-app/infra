@@ -9,7 +9,7 @@ status: stable
 
 Cross-cutting инфры stit-core-app + **карта сервисов** (авторитетный инвентарь, из которого
 `de-template` выводит `COMPOSE_PROFILES`) + среды. Продуктовый контекст (Problem / Users / surfaces)
-живёт в соседнем `stit-core-app/strategy` (`docs/projects/xpm-app/`) — здесь не дублируется,
+живёт в соседнем `stit-core-app/strategy` (`docs/projects/app/`) — здесь не дублируется,
 читается cross-repo.
 
 ## Service map

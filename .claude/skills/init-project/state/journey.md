@@ -7,7 +7,7 @@ kind: init-project-journey
 Решено: `stack.md` и `services/{backend,frontend,db}.md` — stable; `make project-check` зелёный.
 
 ## Доменные решения
-- Scope из `stit-core-app/strategy` (`docs/projects/xpm-app/`): кабинет карт методов stit для одного
+- Scope из `stit-core-app/strategy` (`docs/projects/app/`): кабинет карт методов stit для одного
   аналитика студии; поверхности `web` (род `app`) → сервис `frontend`, `agent-api` (тот же сервис) →
   `backend`. Сайта, бота и мобильного приложения нет.
 - Решено: стандартный стек шаблона с локальным профилем (`compose.local.yml`, `make up`, `make down`),
