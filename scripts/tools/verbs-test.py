@@ -298,7 +298,7 @@ def make_tty(root, env, verb, script=(), timeout=30):
     if pid == 0:
         try:
             os.chdir(root)
-            os.execvpe("make", ["make", "-s", "--no-print-directory", verb], env)
+            os.execvpe("make", ["make", "-s", "--no-print-directory"] + verb.split(), env)
         finally:
             os._exit(127)
     script = [(want.encode("utf-8"), answer.encode("utf-8")) for want, answer in script]
@@ -327,7 +327,7 @@ def make_tty(root, env, verb, script=(), timeout=30):
 
 
 def make(root, env, verb):
-    return run(["make", "-s", "--no-print-directory", verb], root, env)
+    return run(["make", "-s", "--no-print-directory"] + verb.split(), root, env)
 
 
 def short(text):
@@ -379,32 +379,56 @@ def test_uninstall(base, port):
     n = 0
     root = install(base, "uninstall", port)
     state(base, {DB: {"id": 1, "mark": "seed-admin"}})
-    for name in (SESSION, SESSION + ".lock"):
-        with open(os.path.join(root, name), "w", encoding="utf-8") as f:
-            f.write("{}\n")
+
+    def session_files():
+        for name in (SESSION, SESSION + ".lock"):
+            with open(os.path.join(root, name), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+
+    session_files()
     env = env_for(base)
     code, out = make(root, env, "uninstall")
     check(code != 0 and "терминале" in out and not has_call(base, "down"),
           "make uninstall без терминала: код %d, %s" % (code, short(out)))
     env = env_for(base)
+    code, out = make(root, env, "uninstall IMAGES=yes")
+    check(code != 0 and "IMAGES=yes" in out and not has_call(base, "down"),
+          "make uninstall IMAGES=yes: код %d, %s" % (code, short(out)))
+    env = env_for(base)
     code, out, _ = make_tty(root, env, "uninstall", (("Введите «удалить»: ", "да\n"),))
     check(code != 0 and "ничего не удалено" in out and not has_call(base, "down")
           and os.path.isfile(os.path.join(root, ".env")), "make uninstall, ответ «да»: код %d, %s" % (code, short(out)))
-    n += 2
+    n += 3
 
-    env = env_for(base, FAKE_UNWRITTEN="acme: map-1", FAKE_IMAGE_BUSY="postgres:17.9-alpine")
+    # Без IMAGES=1 в командной строке образы остаются — и при IMAGES=1 в окружении.
+    env = env_for(base, FAKE_UNWRITTEN="acme: map-1", IMAGES="1")
     code, out, left = make_tty(root, env, "uninstall", (("Введите «удалить»: ", "удалить\n"),))
-    check(code == 0 and left == 0 and "acme: map-1" in out and "пропадут" in out and "rm -r" in out,
-          "make uninstall: код %d, %s" % (code, short(out)))
+    check(code == 0 and left == 0 and "acme: map-1" in out and "пропадут" in out and "rm -r" in out
+          and "IMAGES=1" in out, "make uninstall: код %d, %s" % (code, short(out)))
     downs = [c["args"] for c in calls(base) if "down" in c["args"]]
     check(len(downs) == 1 and downs[0][-3:] == ["down", "--volumes", "--remove-orphans"] and "compose.local.yml" in downs[0],
           "команда удаления стека: %r" % downs)
+    check(not has_call(base, "image", "rm") and not has_call(base, "--images"), "make uninstall без IMAGES=1 удаляет образы")
+    left_files = [f for f in (".env", SESSION, SESSION + ".lock") if os.path.exists(os.path.join(root, f))]
+    check(not left_files and os.path.isfile(os.path.join(root, "Makefile")), "после удаления остались: %r" % left_files)
+    n += 4
+
+    # IMAGES=1 — образы модели, кроме тех, что берёт другой контейнер.
+    local = os.path.join(REPO, "scripts", "local.sh")
+    sample = subprocess.run(["bash", local, "sample-env"], check=True, stdout=subprocess.PIPE).stdout.decode("utf-8")
+    fd = os.open(os.path.join(root, ".env"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("".join("PROJECT_NAME=%s\n" % PROJECT if line.startswith("PROJECT_NAME=") else line + "\n"
+                        for line in sample.splitlines()))
+    session_files()
+    env = env_for(base, FAKE_IMAGE_BUSY="postgres:17.9-alpine")
+    code, out, left = make_tty(root, env, "uninstall IMAGES=1", (("Введите «удалить»: ", "удалить\n"),))
+    check(code == 0 and left == 0 and "другие установки" in out, "make uninstall IMAGES=1: код %d, %s" % (code, short(out)))
     removed = [c["args"][2] for c in calls(base) if c["args"][:2] == ["image", "rm"]]
     check(sorted(removed) == sorted(IMAGES.split()), "образы к удалению: %r" % removed)
     check("Образы оставлены" in out and "postgres:17.9-alpine" in out, "занятый образ не назван оставленным: %s" % short(out))
-    left_files = [f for f in (".env", SESSION, SESSION + ".lock") if os.path.exists(os.path.join(root, f))]
-    check(not left_files and os.path.isfile(os.path.join(root, "Makefile")), "после удаления остались: %r" % left_files)
-    n += 5
+    check(not os.path.exists(os.path.join(root, ".env")), ".env остался после make uninstall IMAGES=1")
+    n += 4
     return n
 
 

@@ -9,8 +9,9 @@
 #   update      make update — новая версия: git pull в папке установки и make up уже новых скриптов
 #   rebuild     make rebuild — база заново из файлов стратегий, в терминале: проекты подключаются
 #               снова, учётная запись заводится заново; сбой — прежняя база возвращается
-#   uninstall   make uninstall — удалить установку, в терминале: контейнеры, сети, тома, образы
-#               приложения, .env и вход агента; файлы стратегий и сама папка остаются
+#   uninstall [1]
+#               make uninstall [IMAGES=1] — удалить установку, в терминале: контейнеры, сети, тома,
+#               .env и вход агента, с IMAGES=1 — и образы; файлы стратегий и сама папка остаются
 #   ps, logs [SVC], restart SVC, recreate SVC, migrate SVC CMD [TAG]
 #               make ps, logs, restart, recreate и migrate в папке установки: те же команды compose,
 #               что у сервера, на модели установки; TAG= у migrate — отказ
@@ -484,15 +485,25 @@ rebuild() {
   echo "Готово: база собрана заново из файлов, учётная запись — $email. Войдите в кабинет снова, а за агента — make agent-login."
 }
 
-# Удалить установку: контейнеры, сети и тома модели (база, очередь событий), образы модели, которые не
-# берёт другой контейнер, .env и файлы входа агента. Файлы в папке проектов и сама папка установки
-# остаются: команда удаления папки — в конце.
+# Удалить установку: контейнеры, сети и тома модели (база, очередь событий), .env и файлы входа агента.
+# Образы остаются: их берут и другие установки с тем же тегом, а собранные на этом компьютере из реестра
+# не скачать. С IMAGES=1 уходят и образы модели, которые не берёт другой контейнер. Файлы в папке проектов
+# и сама папка установки остаются: команда удаления папки — в конце.
 uninstall() {
-  local unwritten images img kept=""
+  local with_images=$1 unwritten images="" img kept=""
+  case $with_images in
+    "" | 1) ;;
+    *) die "IMAGES=$with_images: образы удаляет только IMAGES=1." ;;
+  esac
   installed
   [ -t 0 ] || die "установку удаляют в терминале: make uninstall в папке установки."
-  echo "Удаление установки: контейнеры, база, очередь событий, образы приложения, .env и вход агента."
+  echo "Удаление установки: контейнеры, база, очередь событий, .env и вход агента."
   echo "Файлы в папке проектов ($(val LOCAL_PROJECTS_DIR)) остаются как есть."
+  if [ -n "$with_images" ]; then
+    echo "С IMAGES=1 уходят и образы приложения. Их берут и другие установки с тем же тегом: из реестра они скачаются заново, а собранные на этом компьютере не вернутся."
+  else
+    echo "Образы приложения остаются: их берут и другие установки. Удалить и их — make uninstall IMAGES=1."
+  fi
   if unwritten=$(db_unwritten 2>/dev/null); then
     if [ -n "$unwritten" ]; then
       echo "Правки, которых ещё нет в файлах, пропадут:"
@@ -504,7 +515,7 @@ uninstall() {
   fi
   echo "Вместе с базой пропадут учётная запись, подключения проектов и журнал входов и действий."
   confirm удалить "Удалить установку без возврата?" || die "отменено: ничего не удалено."
-  images=$(compose --profile '*' config --images | sort -u) || images=""
+  [ -z "$with_images" ] || images=$(compose --profile '*' config --images | sort -u) || images=""
   compose down --volumes --remove-orphans || die "установка не удалена (причина — выше): повторите make uninstall."
   for img in $images; do
     docker image rm "$img" >/dev/null 2>&1 || kept="$kept $img"
@@ -547,7 +558,7 @@ case "${1:-}" in
   password) new_password ;;
   update) update ;;
   rebuild) rebuild ;;
-  uninstall) uninstall ;;
+  uninstall) uninstall "${2:-}" ;;
   ps) installed; compose ps ;;
   logs) [ -z "${2:-}" ] || service "$2"; installed; compose logs --tail=100 ${2:+"$2"} ;;
   restart) service "${2:-}"; installed; compose restart "$2" ;;
@@ -557,5 +568,5 @@ case "${1:-}" in
   files) files ;;
   config) env_file=${2:-.env}; compose --profile '*' config --format json ;;
   sample-env) sample_env ;;
-  *) echo "usage: scripts/local.sh up|down|password|update|rebuild|uninstall|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
+  *) echo "usage: scripts/local.sh up|down|password|update|rebuild|uninstall [1]|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
 esac
