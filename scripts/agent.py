@@ -26,6 +26,7 @@ import json
 import os
 import re
 import socket
+import stat
 import sys
 import tempfile
 
@@ -155,8 +156,12 @@ def read_session():
     except OSError:
         raise Stop(2, ".agent-session не открывается как обычный файл: войдите снова — make agent-login, "
                       "прежний файл уберите сами.")
+    mode = os.fstat(fd).st_mode
+    if not stat.S_ISREG(mode):
+        os.close(fd)
+        raise Stop(2, ".agent-session — не обычный файл: уберите его сами и войдите снова — make agent-login.")
     with os.fdopen(fd, encoding="utf-8") as f:
-        if os.fstat(f.fileno()).st_mode & 0o077:
+        if mode & 0o077:
             os.fchmod(f.fileno(), 0o600)
             say("WARN: права .agent-session были шире 600 — вернул 600.")
         try:

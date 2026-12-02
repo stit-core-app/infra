@@ -180,8 +180,8 @@ def install(base, name, projects, port):
     return root
 
 
-def make(root, *args):
-    p = subprocess.run(["make", "-s", "--no-print-directory"] + list(args), cwd=root, env=clean_env(),
+def make(root, *args, cwd=None):
+    p = subprocess.run(["make", "-s", "--no-print-directory"] + list(args), cwd=cwd or root, env=clean_env(),
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
 
@@ -266,6 +266,8 @@ def scenario(stub, base):
     last = stub.log[-1]
     check(last["cookies"] == ["access_token"] and last["origin"] is None,
           "GET: cookie %r, Origin %r" % (last["cookies"], last["origin"]))
+    rc, out, err = make(root, "-C", root, "api", "P=/api/projects", cwd=base)
+    check(rc == 0 and json.loads(out)["total"] == 0, "make -C <установка> api из другой папки: код %d, %s %s" % (rc, out, err))
     body = json.dumps({"org": "acme", "name": "Acme $x $(shell echo y) `z`", "strategy": projects + "/acme"})
     rc, out, err = make(root, "api", "M=POST", "P=/api/projects", "BODY=" + body)
     check(rc == 0 and json.loads(out)["data"]["id"] == "p1", "POST /api/projects: код %d, %s %s" % (rc, out, err))
@@ -333,7 +335,12 @@ def scenario(stub, base):
     outs = stub.calls("/api/auth/logout")
     check(rc == 0 and not os.path.exists(session) and len(outs) == 2 and outs[1]["refresh_cookie"] == current
           and outs[1]["origin"] == own and stub.refresh is None, "make agent-logout: код %d, %s" % (rc, err.strip()))
-    n += 3
+    os.mkdir(session)
+    before = len(stub.log)
+    rc, out, err = make(root, "api", "P=/api/projects")
+    check(rc != 0 and "не обычный файл" in err and len(stub.log) == before,
+          ".agent-session — папка: код %d, %s" % (rc, err.strip()))
+    n += 5
 
     inner = install(projects, "inside", projects, stub.port)
     before = len(stub.log)
