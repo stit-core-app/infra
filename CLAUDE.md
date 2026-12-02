@@ -112,6 +112,7 @@ surfaces), read-only; резолв пути — `docs/reference/ecosystem.md`.
 | Группа | Верб | Что |
 |---|---|---|
 | LOCAL | `up` / `down` | локальная установка: первый `make up` спрашивает папку проектов, логин и пароль, создаёт `.env` и учётную запись, дальше поднимает стек / остановить, база остаётся |
+| | `password` | новый пароль учётной записи установки — человек в терминале: логин тот же (по умолчанию — почта git из `.env`), пароль скрытым вводом; разовый `backend-seed-admin` закрывает все входы, и вход агента тоже |
 | | `agent-login` / `api M= P= BODY=` / `agent-logout` | вход агента: человек в терминале вводит логин и пароль, в `.agent-session` (600) — вход, не пароль / запрос агента в API установки этим входом / закрыть вход агента |
 | LOOP | `validate` / `doctor` / `check` | syntax+tpl+.env coverage / live preflight / validate+doctor+plan-check+project-check |
 | SHIP | `ship MSG="..."` | commit + check + push + (на main) ssh-deploy. Канон |

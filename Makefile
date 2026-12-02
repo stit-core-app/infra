@@ -1,4 +1,4 @@
-.PHONY: help up down agent-login api agent-logout validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
+.PHONY: help up down password agent-login api agent-logout validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
 
 SHELL := /usr/bin/env bash
 
@@ -28,6 +28,9 @@ up: ## локальная установка: первый запуск спро
 
 down: ## остановить локальную установку; база остаётся
 	@bash scripts/local.sh down
+
+password: ## новый пароль учётной записи, в терминале: логин тот же (по умолчанию — почта git из .env), пароль скрытым вводом; закрывает все входы, и вход агента тоже
+	@bash scripts/local.sh password
 
 # Агент шлёт запросы в API установки командой scripts/agent.py: человек один раз входит паролем, в
 # .agent-session остаётся вход, а не пароль. M, P и BODY уходят команде окружением как есть: make их
@@ -83,7 +86,7 @@ render: ## envsubst для configs/**/*.tpl из .env
 #
 # Форма .env проверяется раньше, чем его прочтут compose и шелл скрипта: на строке не той
 # формы они сами печатают её кусок — хеш замка, пароль. Без .env проверять нечего.
-up down agent-login api agent-logout ps logs restart recreate build bump migrate restore-pg: env-form
+up down password agent-login api agent-logout ps logs restart recreate build bump migrate restore-pg: env-form
 env-form:
 	@bash scripts/preflight-env.sh form
 

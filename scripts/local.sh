@@ -4,6 +4,8 @@
 #   up          make up — первый запуск задаёт вопросы, создаёт .env и заводит учётную запись;
 #               дальше только поднимает стек
 #   down        make down — останавливает стек, база остаётся
+#   password    make password — новый пароль учётной записи в терминале: логин тот же, все входы
+#               закрываются, и вход агента тоже
 #   ps, logs [SVC], restart SVC, recreate SVC, migrate SVC CMD [TAG]
 #               make ps, logs, restart, recreate и migrate в папке установки: те же команды compose,
 #               что у сервера, на модели установки; TAG= у migrate — отказ
@@ -169,7 +171,7 @@ check_machine() {
 
 require_local() {
   is_local ||
-    die "в этой папке .env серверной среды (ENV=$(val ENV)), а make up и make down — вербы локальной установки. На сервере — make deploy."
+    die "в этой папке .env серверной среды (ENV=$(val ENV)), а make up, make down и make password — вербы локальной установки. На сервере — make deploy."
 }
 
 # ask <переменная> <вопрос> [умолчание]
@@ -202,10 +204,11 @@ use_projects_dir() {
   dir=$path
 }
 
-# Логин и пароль → email, password. Правила — бэкенда: логин — почта, пароль — от 8 символов.
+# Логин и пароль → email, password: ask_account <логин по умолчанию> [вступление]. Правила — бэкенда:
+# логин — почта, пароль — от 8 символов.
 ask_account() {
   local again
-  echo "Учётная запись для входа в приложение. Пароль не записывается: забыли — восстановить его нельзя."
+  echo "${2:-Учётная запись для входа в приложение. Пароль не записывается: забыли — новый задаст make password.}"
   while :; do
     ask email "Логин (почта)" "$1"
     case $email in
@@ -271,11 +274,22 @@ first_run() {
 
 db() { compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d "$(val POSTGRES_DB)" -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }
 
+# Отметка базы об учётной записи: MARK или пусто.
+db_mark() { db "select shobj_description(oid, 'pg_database') from pg_database where datname = current_database()"; }
+
+# Разовый backend-seed-admin с логином и паролем email и password вызывающего: они идут окружением
+# команды, в .env и аргументы не попадают. У существующей учётной записи с тем же логином он задаёт
+# пароль заново, снимает блокировку и закрывает все входы; с другим логином — отказ, код 1.
+seed_admin() {
+  (SEED_ADMIN_EMAIL=$email SEED_ADMIN_PASSWORD=$password SEED_ADMIN_NAME=$(val LOCAL_GIT_NAME)
+   export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD SEED_ADMIN_NAME
+   compose run --rm --no-deps -T backend-seed-admin)
+}
+
 # Учётная запись, если у базы нет отметки о ней.
 account() {
   local mark
-  mark=$(db "select shobj_description(oid, 'pg_database') from pg_database where datname = current_database()") ||
-    die "база не отвечает: make logs SVC=postgres"
+  mark=$(db_mark) || die "база не отвечает: make logs SVC=postgres"
   [ "$mark" != "$MARK" ] || return 0
   if [ -z "$password" ]; then
     if [ ! -t 0 ]; then
@@ -284,9 +298,7 @@ account() {
     fi
     ask_account "$(val LOCAL_GIT_EMAIL)"
   fi
-  (SEED_ADMIN_EMAIL=$email SEED_ADMIN_PASSWORD=$password SEED_ADMIN_NAME=$(val LOCAL_GIT_NAME)
-   export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD SEED_ADMIN_NAME
-   compose run --rm --no-deps -T backend-seed-admin) ||
+  seed_admin ||
     die "учётная запись не заведена (причина — выше). Повторите make up: он снова спросит логин и пароль. Учётная запись у приложения одна: если она уже есть, логин — тот же, что при первом запуске, с другим бэкенд откажет."
   db "comment on database \"$(val POSTGRES_DB)\" is '$MARK'" ||
     die "учётная запись заведена, но база об этом не запомнила: make up спросит логин и пароль ещё раз — введите тот же логин."
@@ -324,6 +336,20 @@ down() {
   echo "Остановлено, база осталась. Поднять снова — make up."
 }
 
+# Новый пароль взамен забытого — тот же seed_admin с прежним логином. Логин по умолчанию — почта git
+# из .env: при первом запуске человек мог ввести другой. Пароль — только в памяти этого запуска.
+new_password() {
+  local email="" password="" mark
+  installed
+  [ -t 0 ] || die "новый пароль вводят в терминале: make password в папке установки."
+  mark=$(db_mark) || die "база не отвечает: поднимите приложение — make up — и повторите make password."
+  [ "$mark" = "$MARK" ] || die "учётной записи ещё нет: её заведёт make up в терминале."
+  ask_account "$(val LOCAL_GIT_EMAIL)" "Новый пароль учётной записи. Логин — тот же, что при первом make up: с другим бэкенд откажет."
+  seed_admin ||
+    die "пароль не задан (причина — выше), прежний действует. Логин — тот же, что при первом make up: с другим бэкенд откажет."
+  echo "Готово: пароль для $email задан заново, все входы закрыты. Войдите в кабинет с новым паролем, а за агента — снова make agent-login."
+}
+
 # SVC= — имя сервиса одним словом, а не ключ compose.
 service() {
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "SVC=$1 — не имя сервиса установки; сервисы — make ps."
@@ -353,6 +379,7 @@ migrate() {
 case "${1:-}" in
   up) up ;;
   down) down ;;
+  password) new_password ;;
   ps) installed; compose ps ;;
   logs) [ -z "${2:-}" ] || service "$2"; installed; compose logs --tail=100 ${2:+"$2"} ;;
   restart) service "${2:-}"; installed; compose restart "$2" ;;
@@ -362,5 +389,5 @@ case "${1:-}" in
   files) files ;;
   config) env_file=${2:-.env}; compose --profile '*' config --format json ;;
   sample-env) sample_env ;;
-  *) echo "usage: scripts/local.sh up|down|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
+  *) echo "usage: scripts/local.sh up|down|password|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
 esac
