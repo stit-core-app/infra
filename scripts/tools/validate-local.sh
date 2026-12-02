@@ -19,7 +19,8 @@
 #     домашняя, на запись и по тому же пути;
 #   - имя проекта — из scripts/local.sh, по нему названы контейнеры, сети и тома, и все они свои;
 #   - образы приложения — из ghcr.io с тегом версии, у бэкенда, миграций и учётной записи он один;
-#   - бэкенд работает не от root и знает адрес кабинета, APP_ENV у него и учётной записи — prod;
+#   - бэкенд работает не от root и не в группе root, корень у него только для чтения, /tmp — tmpfs,
+#     привилегий нет; он знает адрес кабинета, APP_ENV у него и учётной записи — prod;
 #   - ключей GIT_* у бэкенда нет: git и хуки проектов он не запускает;
 #   - логина и пароля учётной записи в модели нет;
 #   - вход настроен только файлами и отвечает только на Host localhost: /api и подпути — бэкенд
@@ -198,9 +199,14 @@ for name, svc in sorted(services.items()):
 if len(tags) > 1:
     bad.append("backend, backend-migrate и backend-seed-admin — разных версий: " + ", ".join(sorted(tags)))
 
-# Бэкенд.
-if not re.fullmatch(r"[1-9]\d*:\d+", str((services.get("backend") or {}).get("user", ""))):
-    bad.append("backend: user — не UID:GID человека")
+# Бэкенд. Группа процесса — не root: так велит контракт образа, его файлы принадлежат root. Корень —
+# только для чтения, запись — в tmpfs /tmp: образ пишет только туда.
+backend = services.get("backend") or {}
+if not re.fullmatch(r"[1-9]\d*:[1-9]\d*", str(backend.get("user", ""))):
+    bad.append("backend: user — не UID:GID человека или группа — root (GID 0)")
+if not (backend.get("read_only") is True and "/tmp" in (backend.get("tmpfs") or [])
+        and backend.get("cap_drop") == ["ALL"] and "no-new-privileges:true" in (backend.get("security_opt") or [])):
+    bad.append("backend: нужны read_only: true, tmpfs /tmp, cap_drop: [ALL] и no-new-privileges (compose/backend.yml)")
 for name in ("backend", "backend-seed-admin"):
     if environment(name).get("APP_ENV") != "prod":
         bad.append(f"{name}: APP_ENV — не prod: в dev бэкенд пускает небезопасные настройки")

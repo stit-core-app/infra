@@ -15,6 +15,14 @@ services:
     profiles: [backend]
     # Больше бюджета остановки сервиса (30 с): меньше — SIGKILL посреди дренажа запросов и шины.
     stop_grace_period: 35s
+    # Корень только для чтения, без привилегий: образ пишет только в /tmp — снимок форка для утилиты
+    # слоя, до 32 МиБ.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     # Секреты приходят из .env (см. .env.example § profile backend). Остальные ключи —
     # контракт бэкенда: его .env.example и handoff релиза; значения своего сервиса форк
     # правит здесь.

@@ -28,8 +28,9 @@ Single-VPS docker-compose стек одного проекта (дефолт). �
 
 Дополнительно:
 - **Backend** (`compose/backend.yml`, профиль `backend`): API на `api.${DOMAIN}` и на `/api` адреса кабинета; образ
-  distroless — здоровье проверяет сам бинарь (`/app healthcheck`), env — по контракту бэкенда (его `.env.example` и
-  handoff релиза). Контракт API — `openapi.json` на теге бэкенда (`docs/reference/ecosystem.md`).
+  distroless — здоровье проверяет сам бинарь (`/app healthcheck`); корень только для чтения, запись — в tmpfs `/tmp`,
+  без привилегий; env — по контракту бэкенда (его `.env.example` и handoff релиза). Контракт API — `openapi.json` на
+  теге бэкенда (`docs/reference/ecosystem.md`).
 - **Site** (`compose/site.yml`, профиль `site`): корень `${DOMAIN}`; `www.${DOMAIN}` — 301 на корень роутером,
   который не проксирует (`noop@internal`); форма `POST /api/contact` — свой роутер с лимитами частоты и тела;
   `/_image` — 403 на edge. Пока сайта нет, корень держит заглушка `landing` — с ней выпускается сертификат

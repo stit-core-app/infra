@@ -36,9 +36,12 @@ blocked-by: —
 - [x] **AC1** — Бэкенду идёт один стрим `user`, тексты хаба не обещают ему заглушку писем и Mailer.
   Проверка: `git grep -n -E 'verification|Mailer|logmail|писем' -- compose .env.example docs .claude/skills/bootstrap-vps` → пусто
   - Подтверждено: `git grep -n -E 'verification|Mailer|logmail|писем' -- compose .env.example docs .claude/skills/bootstrap-vps` → пусто, код 1
-- [ ] **AC2** — Корень бэкенда только для чтения, `/tmp` — tmpfs, без привилегий; группа процесса установки — не 0.
+- [x] **AC2** — Корень бэкенда только для чтения, `/tmp` — tmpfs, без привилегий; группа процесса установки — не 0.
   Проверка: итог модели установки на образцовом env — у `backend` `read_only: true`, `tmpfs: [/tmp]`,
   `cap_drop: [ALL]`, `no-new-privileges:true`; `make validate` → OK
+  - Подтверждено: `scripts/local.sh config` на образцовом env → у `backend` `read_only` true, `tmpfs` ["/tmp"],
+    `cap_drop` ["ALL"], `security_opt` ["no-new-privileges:true"], `user` "1000:1000"; `validate-local.sh` на нём
+    же с `LOCAL_GID=0` → `backend: user — не UID:GID человека или группа — root (GID 0)`, код 1; `make validate` → OK
 - [ ] **AC3** — Папка проектов смонтирована в бэкенд только на чтение; первый запуск и `make doctor` ждут права на
   чтение, а не на запись. Проверка: `make validate` → OK, строка `local model` — PASS
 - [ ] **AC4** — Тексты о повторном `seed-admin`, runbook, бэклог и память скиллов — по блокам бэкенда.
@@ -53,8 +56,11 @@ blocked-by: —
   - Сделано: `NATS_JS_STREAM_NAMES: user`; без заглушки писем и Mailer — `compose/backend.yml`, `.env.example`,
     runbook, getting-started, bootstrap-vps; в runbook — строка `no stream covers subjects`; срок журнала проекта
     в `.env.example` — 30 дней; `make check` → `✓ check clean`
-- [ ] **S2** — 30 мин: корень бэкенда только для чтения, группа процесса не 0
+- [x] **S2** — 30 мин: корень бэкенда только для чтения, группа процесса не 0
   - Проверка: `make check` → зелёный; итог модели установки · Закрывает: AC2
+  - Сделано: `compose/backend.yml` — `read_only`, tmpfs `/tmp`, `cap_drop: [ALL]`, `no-new-privileges`;
+    `validate-local.sh` держит их и группу не 0, `make up` с группой root отказывает; architecture и runbook
+    (`read-only file system`); `make check` → `✓ check clean`
 - [ ] **S3** — 40 мин: папка проектов только на чтение
   - Проверка: `make check` → зелёный · Закрывает: AC3
 - [ ] **S4** — 30 мин: тексты `seed-admin`, runbook, бэклог, память скиллов
@@ -103,4 +109,5 @@ blocked-by: —
 
 ## Где мы сейчас
 Горизонт: S1–S5 · масштаб: шаг — коммит на зелёном `make check`.
-S1 сделан: стрим `user`, тексты без почты. Следующий — S2: корень бэкенда только для чтения.
+S1 и S2 сделаны: стрим `user`, тексты без почты, корень бэкенда только для чтения. Следующий — S3: папка
+проектов только на чтение.

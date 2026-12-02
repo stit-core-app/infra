@@ -150,6 +150,8 @@ check_machine() {
   local v
   [ "$(id -u)" -ne 0 ] ||
     die "запустите make up от своего пользователя, без sudo: от его имени приложение пишет файлы стратегий."
+  [ "$(id -g)" -ne 0 ] ||
+    die "основная группа вашего пользователя — root (GID 0): с ней бэкенд не запускают, файлы его образа принадлежат root. Нужен пользователь со своей группой."
   check_docker
   # Теги !reset и !override в compose.local.yml.
   v=$(docker compose version --short 2>/dev/null) || die "нет плагина docker compose: поставьте его и повторите."
