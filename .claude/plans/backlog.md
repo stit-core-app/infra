@@ -5,9 +5,6 @@
 - **local-live-smoke** — живая проверка установки: подъём с образами, вход в Chrome и Firefox, загрузка карт из стратегии
   от UID человека, `make down` и снова `make up`, порт закрыт для других устройств. Вместе с ней — чек-лист S6 плана
   `accept-backend-handoff`. Триггер: образы v0.1.0 в GHCR.
-- **local-verbs** — `make update`, `make uninstall`, `make rebuild` (база заново из файлов стратегий). Откат миграций
-  установки — `make migrate SVC=backend CMD=down` закреплённым образом, затем прежняя версия репо и `make up`. Триггер:
-  выпуск 0.2.
 - **local-platforms** — macOS, Windows (WSL2), Safari, Podman, Colima и rootless Docker: поведение не проверено, на rootless
   `make up` останавливается. Триггер: установка на такой машине.
 - **server-roles** — путь на сервер: вход по адресу и паролю, затем SSH-ключ; два–четыре сервера по ролям, в том числе под

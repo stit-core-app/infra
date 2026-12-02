@@ -1,4 +1,4 @@
-.PHONY: help up down password agent-login api agent-logout validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
+.PHONY: help up down password update rebuild uninstall agent-login api agent-logout validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
 
 SHELL := /usr/bin/env bash
 
@@ -32,6 +32,15 @@ down: ## остановить локальную установку; база о
 password: ## новый пароль учётной записи, в терминале: логин тот же (по умолчанию — почта git из .env), пароль скрытым вводом; закрывает все входы, и вход агента тоже
 	@bash scripts/local.sh password
 
+update: ## новая версия установки: git pull в этой папке и make up; правленые файлы репо и откат на версию — отказ
+	@bash scripts/local.sh update
+
+rebuild: ## база заново из файлов стратегий, в терминале: проекты подключаются снова, учётная запись — заново; сбой — база прежняя
+	@bash scripts/local.sh rebuild
+
+uninstall: ## удалить установку, в терминале: контейнеры, базу, образы, .env и вход агента; файлы стратегий остаются
+	@bash scripts/local.sh uninstall
+
 # Агент шлёт запросы в API установки командой scripts/agent.py: человек один раз входит паролем, в
 # .agent-session остаётся вход, а не пароль. M, P и BODY уходят команде окружением как есть: make их
 # не раскрывает, и `$` в теле запроса остаётся `$`.
@@ -51,7 +60,7 @@ agent-logout: ## закрыть вход агента и удалить .agent-s
 	@$(AGENT) logout
 
 ##@ LOOP
-validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека + команда агента (FORMAT=detailed)
+validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека + команда агента + вербы установки (FORMAT=detailed)
 	@bash scripts/tools/validate.sh $(if $(filter detailed,$(FORMAT)),--format=detailed)
 
 doctor: ## Live fail-fast preflight: compose/render/dns/env (A= --full)
@@ -86,7 +95,7 @@ render: ## envsubst для configs/**/*.tpl из .env
 #
 # Форма .env проверяется раньше, чем его прочтут compose и шелл скрипта: на строке не той
 # формы они сами печатают её кусок — хеш замка, пароль. Без .env проверять нечего.
-up down password agent-login api agent-logout ps logs restart recreate build bump migrate restore-pg: env-form
+up down password update rebuild uninstall agent-login api agent-logout ps logs restart recreate build bump migrate restore-pg: env-form
 env-form:
 	@bash scripts/preflight-env.sh form
 

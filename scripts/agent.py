@@ -7,6 +7,11 @@
 #   api      запрос агента с этим входом: метод, путь и тело — окружением AGENT_M, AGENT_P и
 #            AGENT_BODY (их ставит Makefile из M=, P= и BODY=)
 #   logout   закрывает вход агента и удаляет .agent-session; ответ 401 — вход уже закрыт, файл тоже удаляется
+#   rebuild-plan, rebuild-connect
+#            make rebuild (scripts/local.sh): что подключится в новой базе и само подключение. Проекты —
+#            JSON [{org, name, strategy}] на stdin, у rebuild-connect — после двух строк: логин и пароль.
+#            Вход — человека, без метки агента, и после подключения закрывается. Папки форка нет —
+#            проект пропускается: подключать нечего
 #
 # Вывод api: тело ответа — в stdout как есть; ошибка — строка ERR в stderr. Коды: 0 — ответ 2xx;
 # 1 — ответ с ошибкой или приложение не отвечает; 2 — не та команда или установка; 3 — нужен вход
@@ -350,10 +355,94 @@ def logout(inst):
     return 0
 
 
+def read_projects(text):
+    try:
+        items = json.loads(text or "[]")
+    except ValueError:
+        items = None
+    keys = ("org", "name", "strategy")
+    if not isinstance(items, list) or not all(isinstance(p, dict) and all(isinstance(p.get(k), str) for k in keys)
+                                              for p in items):
+        raise Stop(2, "проекты на stdin — не JSON [{org, name, strategy}]")
+    return [{k: p[k] for k in keys} for p in items]
+
+
+def rebuild_plan(inst):
+    projects = read_projects(sys.stdin.read())
+    if not projects:
+        print("Подключённых проектов в базе нет: новая база будет без них.")
+        return 0
+    print("Проекты подключатся снова, их карты загрузятся из файлов:")
+    for p in projects:
+        gone = "" if os.path.isdir(p["strategy"]) else " — папки нет, проект не подключится"
+        print("  %s (%s): %s%s" % (p["name"], p["org"], p["strategy"], gone))
+    return 0
+
+
+def reply_data(data):
+    try:
+        body = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    return body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else {}
+
+
+def rebuild_connect(inst):
+    email = sys.stdin.readline().rstrip("\n")
+    password = sys.stdin.readline().rstrip("\n")
+    projects = read_projects(sys.stdin.read())
+    session = {}
+
+    def enter():
+        body = json.dumps({"email": email, "password": password}).encode("utf-8")
+        status, msg, data = request(inst, "POST", "/api/auth/login", body=body, timeout=AUTH_TIMEOUT)
+        if status != 200:
+            raise Stop(1, "вход в новую базу не удался — " + problem(status, data)[1])
+        cookies = session_cookies(msg)
+        if cookies is None:
+            raise Stop(1, "ответ входа без cookie сессии: make logs SVC=backend.")
+        session.update(cookies)
+
+    # Загрузка большого проекта может пережить срок access-токена: на 401 — вход заново, один раз.
+    def call(path, payload=None):
+        raw = None if payload is None else json.dumps(payload).encode("utf-8")
+        status, _, data = request(inst, "POST", path, body=raw, cookie="access_token=" + session["access_token"])
+        if status == 401:
+            enter()
+            status, _, data = request(inst, "POST", path, body=raw, cookie="access_token=" + session["access_token"])
+        return status, data
+
+    enter()
+    try:
+        for p in projects:
+            if not os.path.isdir(p["strategy"]):
+                print("  %s: папки нет (%s) — не подключён" % (p["org"], p["strategy"]))
+                continue
+            status, data = call("/api/projects", p)
+            if status != 200:
+                raise Stop(1, "%s: проект не подключился — %s" % (p["org"], problem(status, data)[1]))
+            project = reply_data(data).get("id")
+            if not isinstance(project, str) or not re.fullmatch(r"[0-9A-Za-z-]+", project):
+                raise Stop(1, "%s: в ответе подключения нет id проекта" % p["org"])
+            status, data = call("/api/projects/%s/load" % project)
+            if status != 200:
+                raise Stop(1, "%s: карты не загрузились — %s" % (p["org"], problem(status, data)[1]))
+            maps = reply_data(data).get("maps") or []
+            print("  %s: карт из файлов — %d" % (p["org"], len(maps)))
+    finally:
+        try:
+            logout_request(inst, session)
+        except Stop:
+            pass
+    return 0
+
+
 def main(argv):
-    commands = {"login": login, "api": api, "logout": logout}
+    commands = {"login": login, "api": api, "logout": logout,
+                "rebuild-plan": rebuild_plan, "rebuild-connect": rebuild_connect}
     if len(argv) != 2 or argv[1] not in commands:
-        say("usage: scripts/agent.py login|api|logout — make agent-login, make api, make agent-logout")
+        say("usage: scripts/agent.py login|api|logout|rebuild-plan|rebuild-connect — make agent-login, make api, "
+            "make agent-logout, make rebuild")
         return 2
     try:
         return commands[argv[1]](Install())

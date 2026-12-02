@@ -4,7 +4,8 @@
 # .tpl render + .env.example coverage + frontmatter
 # (skills/rules) + умолчания безопасности edge + один адрес кабинета + синтаксис
 # шелл-скриптов стека и форма расписаний + команда агента (тест на подставном API) + новый
-# пароль установки (тест с подставным docker).
+# пароль установки (тест с подставным docker) + обновить, собрать базу заново и удалить
+# (тест с подставными docker и API).
 # Concise-by-default (строка на проверку + каноничный хвост):
 #   OK              — все проверки прошли/skip
 #   FAIL: <чеки>    — список упавших, exit 1
@@ -474,6 +475,20 @@ else
     0) rec "local password" PASS "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
     3) rec "local password" SKIP "$cap" "$cap" ;;
     *) rec "local password" FAIL "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
+  esac
+fi
+
+# 12. Обновить, собрать базу заново и удалить (make update, make rebuild, make uninstall) — тестом в копии
+#     установки во временной папке с подставным docker, подставным API и клоном временного репо git:
+#     отказы, порядок шагов базы, возврат прежней базы при сбое, что удаляется и что остаётся.
+if ! command -v python3 >/dev/null; then
+  rec "local verbs" SKIP "python3 не установлен" "python3 не установлен — пропускаем"
+else
+  cap=$(python3 -I scripts/tools/verbs-test.py 2>&1); rc=$?
+  case $rc in
+    0) rec "local verbs" PASS "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
+    3) rec "local verbs" SKIP "$cap" "$cap" ;;
+    *) rec "local verbs" FAIL "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
   esac
 fi
 

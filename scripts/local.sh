@@ -6,6 +6,11 @@
 #   down        make down — останавливает стек, база остаётся
 #   password    make password — новый пароль учётной записи в терминале: логин тот же, все входы
 #               закрываются, и вход агента тоже
+#   update      make update — новая версия: git pull в папке установки и make up уже новых скриптов
+#   rebuild     make rebuild — база заново из файлов стратегий, в терминале: проекты подключаются
+#               снова, учётная запись заводится заново; сбой — прежняя база возвращается
+#   uninstall   make uninstall — удалить установку, в терминале: контейнеры, сети, тома, образы
+#               приложения, .env и вход агента; файлы стратегий и сама папка остаются
 #   ps, logs [SVC], restart SVC, recreate SVC, migrate SVC CMD [TAG]
 #               make ps, logs, restart, recreate и migrate в папке установки: те же команды compose,
 #               что у сервера, на модели установки; TAG= у migrate — отказ
@@ -36,6 +41,8 @@ FRAGMENTS="traefik postgres nats backend frontend"
 # Учётной записью отмечена сама база (комментарий к ней): у новой базы отметки нет, и make up
 # спросит логин и пароль снова.
 MARK=seed-admin
+# Файл входа агента и его замок (scripts/agent.py): удаление установки и новая база их убирают.
+SESSION_FILES=".agent-session .agent-session.lock"
 
 die() { printf 'ERR: %s\n' "$*" >&2; exit 1; }
 
@@ -171,7 +178,7 @@ check_machine() {
 
 require_local() {
   is_local ||
-    die "в этой папке .env серверной среды (ENV=$(val ENV)), а make up, make down и make password — вербы локальной установки. На сервере — make deploy."
+    die "в этой папке .env серверной среды (ENV=$(val ENV)), а это верб локальной установки. На сервере — make deploy."
 }
 
 # ask <переменная> <вопрос> [умолчание]
@@ -273,9 +280,32 @@ first_run() {
 }
 
 db() { compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d "$(val POSTGRES_DB)" -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }
+# Служебная база postgres: переименовать, создать и удалить базу установки.
+db_admin() { compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d postgres -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }
 
 # Отметка базы об учётной записи: MARK или пусто.
 db_mark() { db "select shobj_description(oid, 'pg_database') from pg_database where datname = current_database()"; }
+
+# Таблицы бэкенда (его миграции 0001, 0010, 0011), которые читают make rebuild и make uninstall:
+# подключённые проекты — JSON [{org, name, strategy}], встроенный проект бэкенд кладёт сам; карты с
+# правками, которых ещё нет в файлах, — строками «организация: карта»; логин учётной записи.
+db_projects() { db "select coalesce(json_agg(json_build_object('org', org, 'name', name, 'strategy', strategy) order by org), '[]') from projects where origin = 'connected'"; }
+db_unwritten() { db "select p.org || ': ' || f.map_ref from map_folders f join projects p on p.id = f.project_id where f.revision > f.written_revision order by 1"; }
+db_login() { db "select email from users where status <> 'deleted' order by created_at limit 1"; }
+
+# Копия базы на время make rebuild: с ней сборка возвращает прежнюю базу.
+old_db() { printf '%s_before_rebuild\n' "$(val POSTGRES_DB)"; }
+has_db() { [ -n "$(db_admin "select 1 from pg_database where datname = '$1'")" ]; }
+
+# Подтверждение словом: confirm <слово> <вопрос>; другой ответ — код 1.
+confirm() {
+  local answer=""
+  IFS= read -r -p "$2 Введите «$1»: " answer || die "ввод закрыт"
+  [ "$answer" = "$1" ]
+}
+
+# Стек целиком, с миграциями init-контейнером до старта бэкенда.
+start() { compose up -d --remove-orphans --wait --wait-timeout 180; }
 
 # Разовый backend-seed-admin с логином и паролем email и password вызывающего: они идут окружением
 # команды, в .env и аргументы не попадают. У существующей учётной записи с тем же логином он задаёт
@@ -317,7 +347,7 @@ up() {
   fi
   bash scripts/preflight-env.sh
   echo "→ Поднимаю стек: в первый раз образы качаются несколько минут."
-  compose up -d --remove-orphans --wait --wait-timeout 180 ||
+  start ||
     die "стек не поднялся (причина — выше). Состояние — make ps, логи — make logs SVC=<сервис>. Порт занят — другой LOCAL_PORT в .env и снова make up."
   account
   echo "Готово: http://localhost:$(val LOCAL_PORT). Остановить — make down, база останется."
@@ -350,6 +380,141 @@ new_password() {
   echo "Готово: пароль для $email задан заново, все входы закрыты. Войдите в кабинет с новым паролем, а за агента — снова make agent-login."
 }
 
+# Версия папки установки: тег выпуска или коммит.
+version() { git describe --tags --always 2>/dev/null; }
+
+# Новая версия — git pull в папке установки, затем make up уже новых скриптов: git кладёт новые файлы
+# взамен прежних, а этот запуск дочитывает прежний. Правленые файлы репо, версия не на ветке (откат)
+# и сбой git — отказ, установка остаётся прежней.
+update() {
+  local from to
+  installed
+  command -v git >/dev/null 2>&1 || die "нет git: новую версию скачивает git pull."
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
+    die "папка установки — не клон git, обновить её нечем: поставьте приложение заново из клона (README, «Установка»)."
+  [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+    die "в папке установки правлены файлы репо (git status): новая версия легла бы поверх правки. Верните файлы как в репо — что правлено, покажет git diff, — настройки держите в .env и повторите make update."
+  git symbolic-ref -q HEAD >/dev/null ||
+    die "папка установки стоит на версии $(version), а не на ветке: это откат. Вернуться к обновлениям — git checkout main, затем make update."
+  from=$(version)
+  echo "→ Скачиваю новую версию: git pull."
+  git pull --ff-only || die "новая версия не скачалась (причина — выше), установка осталась прежней: $from."
+  to=$(version)
+  if [ "$from" = "$to" ]; then
+    echo "Новой версии нет: $to."
+  else
+    echo "Версия $from → $to. Новая не поднимется — README, «Если обновление не поднялось»."
+  fi
+  exec bash scripts/local.sh up
+}
+
+# Сборка базы оборвалась: новая база уходит, прежняя возвращается из копии. Копии нет — база не менялась,
+# стек только поднимается.
+rebuilding=""
+restore_db() {
+  local db old
+  db=$(val POSTGRES_DB) old=$(old_db)
+  echo "→ Возвращаю прежнюю базу."
+  compose stop backend >/dev/null 2>&1 || true
+  if has_db "$old"; then
+    { db_admin "drop database if exists \"$db\" with (force)" && db_admin "alter database \"$old\" rename to \"$db\""; } ||
+      { echo "ERR: прежняя база не вернулась: она лежит в Postgres установки под именем $old. Повторите make rebuild." >&2; return 1; }
+  fi
+  start >/dev/null 2>&1 ||
+    { echo "ERR: база прежняя, а стек не поднялся: make ps, make logs SVC=backend." >&2; return 1; }
+  echo "База прежняя, приложение работает."
+}
+
+# База заново из файлов стратегий. Пока новая не готова, прежняя живёт копией (old_db): сбой и Ctrl-C
+# её возвращают. Новая база — как у первого запуска: расширения init.sql, миграции, учётная запись;
+# затем проекты подключаются снова и их карты грузятся из файлов (scripts/agent.py rebuild-connect).
+# Отметка учётной записи ставится последней: у оборванной сборки рядом с копией — неотмеченная база, и
+# следующий make rebuild вернёт копию.
+rebuild() {
+  local email="" password="" mark projects unwritten login db old
+  installed
+  [ -t 0 ] || die "базу собирают заново в терминале: make rebuild в папке установки."
+  command -v python3 >/dev/null 2>&1 || die "make rebuild нужен python3: им проекты подключаются снова."
+  db=$(val POSTGRES_DB) old=$(old_db)
+  mark=$(db_mark) || die "база не отвечает: поднимите приложение — make up — и повторите make rebuild."
+  if has_db "$old"; then
+    if [ "$mark" = "$MARK" ]; then
+      db_admin "drop database \"$old\"" || die "копия прошлой сборки $old не удаляется (причина — выше)."
+    else
+      echo "Прошлая сборка базы оборвалась."
+      restore_db || exit 1
+    fi
+  fi
+  projects=$(db_projects) ||
+    { projects='[]'; echo "WARN: подключённых проектов не прочесть (причина — выше): новая база будет без них."; }
+  unwritten=$(db_unwritten 2>/dev/null) || unwritten=""
+  login=$(db_login 2>/dev/null) || login=""
+  echo "Сборка базы заново из файлов стратегий."
+  printf '%s\n' "$projects" | python3 -I scripts/agent.py rebuild-plan || exit 1
+  if [ -n "$unwritten" ]; then
+    echo "Правки, которых ещё нет в файлах, пропадут:"
+    printf '%s\n' "$unwritten" | sed 's/^/  /'
+    echo "Бэкенд дописывает файлы сам за несколько минут: нужны правки — подождите и повторите make rebuild."
+  fi
+  echo "Пропадут все входы — в кабинет войдите снова, за агента — make agent-login — и журнал входов и действий."
+  confirm да "Собрать базу заново?" || die "отменено: база прежняя."
+  ask_account "${login:-$(val LOCAL_GIT_EMAIL)}" "Учётная запись новой базы: логин и пароль — можно прежние."
+
+  rebuilding=1
+  trap '[ -z "$rebuilding" ] || restore_db' EXIT
+  trap 'exit 130' INT TERM
+  echo "→ Откладываю прежнюю базу: кабинет недоступен минуту-две."
+  compose stop backend || die "бэкенд не остановился (причина — выше)."
+  db_admin "alter database \"$db\" rename to \"$old\"" || die "прежнюю базу не отложить (причина — выше)."
+  db_admin "create database \"$db\" owner \"$(val POSTGRES_USER)\"" || die "новая база не создана (причина — выше)."
+  compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d "$db" -X -q -v ON_ERROR_STOP=1 \
+    -f /docker-entrypoint-initdb.d/00-init.sql || die "расширения новой базы не созданы (причина — выше)."
+  echo "→ Поднимаю стек: миграции на новой базе."
+  start || die "стек на новой базе не поднялся (причина — выше)."
+  seed_admin || die "учётная запись не заведена (причина — выше)."
+  echo "→ Подключаю проекты и гружу их карты из файлов."
+  printf '%s\n%s\n%s\n' "$email" "$password" "$projects" | python3 -I scripts/agent.py rebuild-connect ||
+    die "проекты не подключились (причина — выше)."
+  db "comment on database \"$db\" is '$MARK'" || die "новая база не отмечена (причина — выше)."
+  rebuilding=""
+  trap - EXIT INT TERM
+  db_admin "drop database \"$old\"" || echo "WARN: копия прежней базы $old не удалилась — её уберёт следующий make rebuild."
+  # shellcheck disable=SC2086
+  rm -f $SESSION_FILES
+  echo "Готово: база собрана заново из файлов, учётная запись — $email. Войдите в кабинет снова, а за агента — make agent-login."
+}
+
+# Удалить установку: контейнеры, сети и тома модели (база, очередь событий), образы модели, которые не
+# берёт другой контейнер, .env и файлы входа агента. Файлы в папке проектов и сама папка установки
+# остаются: команда удаления папки — в конце.
+uninstall() {
+  local unwritten images img kept=""
+  installed
+  [ -t 0 ] || die "установку удаляют в терминале: make uninstall в папке установки."
+  echo "Удаление установки: контейнеры, база, очередь событий, образы приложения, .env и вход агента."
+  echo "Файлы в папке проектов ($(val LOCAL_PROJECTS_DIR)) остаются как есть."
+  if unwritten=$(db_unwritten 2>/dev/null); then
+    if [ -n "$unwritten" ]; then
+      echo "Правки, которых ещё нет в файлах, пропадут:"
+      printf '%s\n' "$unwritten" | sed 's/^/  /'
+      echo "Бэкенд дописывает файлы сам за несколько минут: нужны правки — подождите и повторите make uninstall."
+    fi
+  else
+    echo "База не отвечает: все ли правки записаны в файлы, не проверить."
+  fi
+  echo "Вместе с базой пропадут учётная запись, подключения проектов и журнал входов и действий."
+  confirm удалить "Удалить установку без возврата?" || die "отменено: ничего не удалено."
+  images=$(compose --profile '*' config --images | sort -u) || images=""
+  compose down --volumes --remove-orphans || die "установка не удалена (причина — выше): повторите make uninstall."
+  for img in $images; do
+    docker image rm "$img" >/dev/null 2>&1 || kept="$kept $img"
+  done
+  # shellcheck disable=SC2086
+  rm -f .env $SESSION_FILES
+  [ -z "$kept" ] || echo "Образы оставлены — их берут другие контейнеры:$kept"
+  echo "Установка удалена. Папка осталась: удалить её — rm -r \"$PWD\", поставить приложение заново — make up в ней."
+}
+
 # SVC= — имя сервиса одним словом, а не ключ compose.
 service() {
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "SVC=$1 — не имя сервиса установки; сервисы — make ps."
@@ -380,6 +545,9 @@ case "${1:-}" in
   up) up ;;
   down) down ;;
   password) new_password ;;
+  update) update ;;
+  rebuild) rebuild ;;
+  uninstall) uninstall ;;
   ps) installed; compose ps ;;
   logs) [ -z "${2:-}" ] || service "$2"; installed; compose logs --tail=100 ${2:+"$2"} ;;
   restart) service "${2:-}"; installed; compose restart "$2" ;;
@@ -389,5 +557,5 @@ case "${1:-}" in
   files) files ;;
   config) env_file=${2:-.env}; compose --profile '*' config --format json ;;
   sample-env) sample_env ;;
-  *) echo "usage: scripts/local.sh up|down|password|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
+  *) echo "usage: scripts/local.sh up|down|password|update|rebuild|uninstall|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
 esac
