@@ -19,7 +19,7 @@ here — контейнер в этом репо, код — `stit-core-app/fron
 ## Identity
 
 - Образ `${REGISTRY_HOST}/${PROJECT_NAME}/frontend:${FRONTEND_TAG}`; registry — GHCR
-  (`ghcr.io/stit-core-app/frontend`), образы amd64 и arm64. На сервере тег — в `.env`, выкатка —
+  (`ghcr.io/stit-core-app/frontend`), образы linux/amd64. На сервере тег — в `.env`, выкатка —
   `make bump SVC=frontend TAG=<tag>`; у локальной установки образ с тегом закреплён в
   `compose.local.yml`.
 - `container_name: frontend` (локально — `stit-core-app-frontend`), порт 8080, проба — HEALTHCHECK
@@ -50,6 +50,6 @@ here — контейнер в этом репо, код — `stit-core-app/fron
 - `compose/frontend.yml` — keep; переменные кабинета в `.env.example` (`FRONTEND_TAG`,
   `FRONTEND_SENTRY_DSN`) — keep.
 - Образ сервис-репо: cross-repo next-step — форк `stit-core-app/frontend` в `../frontend`, его
-  `/release` (образ в GHCR, amd64 и arm64). На сервере первый тег — `make bump SVC=frontend TAG=<tag>`
+  `/release` (образ в GHCR, linux/amd64). На сервере первый тег — `make bump SVC=frontend TAG=<tag>`
   после бэкенда, затем приёмка `make accept SVC=frontend`; для локальной установки — тег в
   `compose.local.yml`.

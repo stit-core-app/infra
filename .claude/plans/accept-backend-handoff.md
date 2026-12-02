@@ -1,7 +1,7 @@
 ---
-status: in-progress
+status: blocked
 parent: —
-blocked-by: —
+blocked-by: образы backend и frontend v0.1.0 в GHCR — для живого подъёма S6
 ---
 
 # accept-backend-handoff — приём INFRA-HANDOFF бэкенда
@@ -50,8 +50,11 @@ blocked-by: —
   Проверка: `make plan-check` → OK; `git grep -n 'снимает блокировку'` → строки установки, правил и бэклога
   - Подтверждено: `make plan-check` → `OK: планов 1, предупреждений 0`; `git grep -n 'снимает блокировку'` →
     `compose.local.yml:81`, `.claude/rules/secrets-and-env.md:41`, `.claude/plans/backlog.md:9` и этот план
-- [ ] **AC5** — Паспорта: образ distroless без Chromium, папка проектов на чтение, повторный `seed-admin`, только
-  linux/amd64. Проверка: `make project-check` → OK; `git grep -n -E 'arm64|Chromium' -- docs/project` → пусто
+- [x] **AC5** — Паспорта: образ distroless без Chromium, папка проектов на чтение, повторный `seed-admin`, только
+  linux/amd64. Проверка: `make project-check` → OK;
+  `git grep -n -E 'amd64 и arm64|не distroless|смонтирована на запись|запуск меняет' -- docs/project` → пусто
+  - Подтверждено: `make project-check` → `OK (4 file(s) checked)`;
+    `git grep -n -E 'amd64 и arm64|не distroless|смонтирована на запись|запуск меняет' -- docs/project` → пусто, код 1
 - [ ] **AC6** — Установка на образах `v0.1.0` поднимается и проходит чек-лист S6. Проверка: чек-лист S6
 
 ## Шаги
@@ -77,8 +80,12 @@ blocked-by: —
     runbook — раздел «Карты не грузятся» и база локальной установки в ремонте dirty; бэклог — вводные
     `local-agent-login`, `server-roles`, `local-verbs`, `local-live-smoke`; память service-deep-dive и init-project —
     образ, платформа, запуск, папка проектов; `make check` → `✓ check clean`
-- [ ] **S5** — 20 мин: строки паспортов по слову владельца
+- [x] **S5** — 20 мин: строки паспортов по слову владельца
   - Проверка: `make check` → зелёный; grep из AC5 → пусто · Закрывает: AC5
+  - Сделано: паспорт бэкенда — образ distroless без Chromium, PDF — кабинет браузером, папка проектов только на
+    чтение, повторный `seed-admin` по коду, linux/amd64; stack и паспорт кабинета — linux/amd64. Правки — только в
+    строках со словом владельца: `backend.md` 21–26, 29–31, 34–37, 66–67, `stack.md` 117–118, `frontend.md` 22 и
+    53; `status: stable` не менялся; `make check` → `✓ check clean`
 - [ ] **S6** — 1–1,5 ч: живой подъём в отдельном клоне на образах `v0.1.0`; в хабе `make up` не запускают
   - Проверка: чек-лист ниже · Закрывает: AC6 · Зависит от: S1, S2, S3
   - Подъём: папка проектов — копия `../backend/test/fixtures/strategy`, `LOCAL_PROJECTS_DIR=<папка> make up` без
@@ -122,5 +129,6 @@ blocked-by: —
 
 ## Где мы сейчас
 Горизонт: S1–S5 · масштаб: шаг — коммит на зелёном `make check`.
-S1–S4 сделаны: стрим `user`, тексты без почты, корень бэкенда и папка проектов только для чтения, тексты
-`seed-admin`, runbook, бэклог и память скиллов. Следующий — S5: строки паспортов по слову владельца.
+S1–S5 сделаны и закоммичены, не запушены: push — оркестратор с «да» владельца. Открыт S6 — живой подъём: ждёт
+образы backend и frontend `v0.1.0` в GHCR. Следующая работа хаба — план `local-agent-login` (команда входа агента).
+В паспорте бэкенда нет строки о корне только для чтения: строки `stable` вне слова владельца не правились.

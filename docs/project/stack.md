@@ -114,7 +114,7 @@ edge, кабинет. Локальная установка журнала до�
 - `DOMAIN` в `.env.example` — пустой ключ; значение среды — `make new-env` на VPS,
   у локальной установки — `localhost`.
 - ACME next-step: `ACME_EMAIL` / `ACME_CASERVER` в `.env` на VPS серверной среды.
-- `REGISTRY_HOST` — реестр образов GitHub (GHCR), образы amd64 и arm64: `ghcr.io/stit-core-app/<svc>`
+- `REGISTRY_HOST` — реестр образов GitHub (GHCR), образы linux/amd64: `ghcr.io/stit-core-app/<svc>`
   при `PROJECT_NAME=stit-core-app`.
 - Строки с образом сервис-репо (`backend`, `frontend`): cross-repo next-step — форки
   `stit-core-app/backend` и `stit-core-app/frontend`, их `/release`, первый тег — `make bump` на

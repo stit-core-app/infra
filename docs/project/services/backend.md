@@ -19,22 +19,23 @@ here — контейнер в этом репо, код — `stit-core-app/back
 ## Identity
 
 - Образ `${REGISTRY_HOST}/${PROJECT_NAME}/backend:${BACKEND_TAG}` и `backend-migrate` того же тега;
-  registry — GHCR (`ghcr.io/stit-core-app/backend`), образы amd64 и arm64. На сервере тег — в `.env`,
-  выкатка — `make bump SVC=backend TAG=<tag>`; у локальной установки образы с тегом закреплены в
-  `compose.local.yml`.
-- В образе рядом с бинарём — утилиты слоёв методов и печать PDF подготовки: Python 3.11+ с PyYAML и
-  jsonschema, Chromium. Образ не distroless.
+  registry — GHCR (`ghcr.io/stit-core-app/backend`), образы linux/amd64 (arm64 — бэклог бэкенда
+  `ghcr-images`). На сервере тег — в `.env`, выкатка — `make bump SVC=backend TAG=<tag>`; у локальной
+  установки образы с тегом закреплены в `compose.local.yml`.
+- Образ — distroless python3 (Debian 13, Python 3.13) без shell, pip, git и Chromium: в нём `/app`,
+  `/seed-admin` и утилита слоя КПО `/opt/layer-tools` с PyYAML и jsonschema. Пользователь образа —
+  65532:65532, другой `user` — с группой не 0. PDF подготовки печатает кабинет браузером.
 - `container_name: backend` (локально — `stit-core-app-backend`), порт 8080, healthcheck — сам бинарь
   (`/app healthcheck`, `GET /health`).
 - Локально процесс работает от UID и GID человека, домашняя папка — `/tmp`. Папка проектов
-  (`PROJECTS_DIR`) смонтирована на запись по тому же пути, что у человека. Коммиты в стратегии
-  делает человек или его агент; бэкенд только пишет файлы: git и хуки проекта не запускает.
+  (`PROJECTS_DIR`) смонтирована только на чтение по тому же пути, что у человека: файлов карт бэкенд не
+  пишет. Коммиты в стратегии делает человек или его агент; git и хуки проекта бэкенд не запускает.
 - Сети `proxy` и `backend-net`; зависит от `postgres` (сервис `db`), `nats` (JetStream) и успешного
   `backend-migrate`.
 - Пользователь кабинета один (`analyst`): вход по логину (почта) и паролю. Регистрация закрыта,
   подтверждения почты нет — почтовый сервер не нужен. Учётную запись заводит `make up` разовым
-  контейнером `backend-seed-admin`: образ бэкенда, команда `/seed-admin`; повторный запуск меняет
-  пароль.
+  контейнером `backend-seed-admin`: образ бэкенда, команда `/seed-admin`. Повторный запуск с тем же
+  логином задаёт пароль заново, снимает блокировку и закрывает все сессии, с другим логином — отказ.
 - `APP_ENV` — не `dev`: cookie входа — с `Secure`, и на `http://localhost` тоже (Chrome и Firefox;
   Safari не проверен). `JWT_AUDIENCE` — `backend`, `HTTP_TRUST_PROXY_HOPS` — `1`: перед бэкендом
   один Traefik.
@@ -64,6 +65,6 @@ here — контейнер в этом репо, код — `stit-core-app/back
 - `environment:` бэкенда — по `.env.example` форка и handoff его релиза: стримы доменов методов в
   `NATS_JS_STREAM_NAMES`, project-specific `${VAR}` с декларацией в `.env.example`.
 - Образ сервис-репо: cross-repo next-step — форк `stit-core-app/backend` в `../backend`, его `/release`
-  (образ в GHCR, amd64 и arm64; в нём `/app` и `/seed-admin`). На сервере первый тег —
+  (образ в GHCR, linux/amd64; в нём `/app` и `/seed-admin`). На сервере первый тег —
   `make bump SVC=backend TAG=<tag>`, раньше кабинета; для локальной установки — тег в
   `compose.local.yml`, один у `backend`, `backend-migrate` и `backend-seed-admin`.
