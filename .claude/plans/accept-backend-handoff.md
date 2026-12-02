@@ -46,8 +46,10 @@ blocked-by: —
   чтение, а не на запись. Проверка: `make validate` → OK, строка `local rules` — PASS
   - Подтверждено: `make validate` → `local rules PASS (образцовый env установки)`, `OK`; `scripts/local.sh config`
     на образцовом env → у bind папки проектов `"read_only": true`; правило `на запись` на этой модели → FAIL, код 1
-- [ ] **AC4** — Тексты о повторном `seed-admin`, runbook, бэклог и память скиллов — по блокам бэкенда.
+- [x] **AC4** — Тексты о повторном `seed-admin`, runbook, бэклог и память скиллов — по блокам бэкенда.
   Проверка: `make plan-check` → OK; `git grep -n 'снимает блокировку'` → строки установки, правил и бэклога
+  - Подтверждено: `make plan-check` → `OK: планов 1, предупреждений 0`; `git grep -n 'снимает блокировку'` →
+    `compose.local.yml:81`, `.claude/rules/secrets-and-env.md:41`, `.claude/plans/backlog.md:9` и этот план
 - [ ] **AC5** — Паспорта: образ distroless без Chromium, папка проектов на чтение, повторный `seed-admin`, только
   linux/amd64. Проверка: `make project-check` → OK; `git grep -n -E 'arm64|Chromium' -- docs/project` → пусто
 - [ ] **AC6** — Установка на образах `v0.1.0` поднимается и проходит чек-лист S6. Проверка: чек-лист S6
@@ -69,8 +71,12 @@ blocked-by: —
     только на чтение; первый `make up` и `make doctor` проверяют право на чтение (`-r`); тексты `local.sh`,
     `doctor.sh`, README и multi-env — «читает»; `make check` → `✓ check clean`. Ветка `local install` у
     `make doctor` в хабе не идёт (нет `.env`): её проверит S6
-- [ ] **S4** — 30 мин: тексты `seed-admin`, runbook, бэклог, память скиллов
+- [x] **S4** — 30 мин: тексты `seed-admin`, runbook, бэклог, память скиллов
   - Проверка: `make check` → зелёный · Закрывает: AC4
+  - Сделано: повторный `seed-admin` — в `compose.local.yml`, secrets-and-env и отказах `make up` (логин — тот же);
+    runbook — раздел «Карты не грузятся» и база локальной установки в ремонте dirty; бэклог — вводные
+    `local-agent-login`, `server-roles`, `local-verbs`, `local-live-smoke`; память service-deep-dive и init-project —
+    образ, платформа, запуск, папка проектов; `make check` → `✓ check clean`
 - [ ] **S5** — 20 мин: строки паспортов по слову владельца
   - Проверка: `make check` → зелёный; grep из AC5 → пусто · Закрывает: AC5
 - [ ] **S6** — 1–1,5 ч: живой подъём в отдельном клоне на образах `v0.1.0`; в хабе `make up` не запускают
@@ -116,5 +122,5 @@ blocked-by: —
 
 ## Где мы сейчас
 Горизонт: S1–S5 · масштаб: шаг — коммит на зелёном `make check`.
-S1–S3 сделаны: стрим `user`, тексты без почты, корень бэкенда и папка проектов только для чтения. Следующий —
-S4: тексты `seed-admin`, runbook, бэклог, память скиллов.
+S1–S4 сделаны: стрим `user`, тексты без почты, корень бэкенда и папка проектов только для чтения, тексты
+`seed-admin`, runbook, бэклог и память скиллов. Следующий — S5: строки паспортов по слову владельца.

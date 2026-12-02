@@ -287,9 +287,9 @@ account() {
   (SEED_ADMIN_EMAIL=$email SEED_ADMIN_PASSWORD=$password SEED_ADMIN_NAME=$(val LOCAL_GIT_NAME)
    export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD SEED_ADMIN_NAME
    compose run --rm --no-deps -T backend-seed-admin) ||
-    die "учётная запись не заведена (причина — выше). Повторите make up: он снова спросит логин и пароль."
+    die "учётная запись не заведена (причина — выше). Повторите make up: он снова спросит логин и пароль. Учётная запись у приложения одна: если она уже есть, логин — тот же, что при первом запуске, с другим бэкенд откажет."
   db "comment on database \"$(val POSTGRES_DB)\" is '$MARK'" ||
-    die "учётная запись заведена, но база об этом не запомнила: make up спросит логин и пароль ещё раз."
+    die "учётная запись заведена, но база об этом не запомнила: make up спросит логин и пароль ещё раз — введите тот же логин."
   echo "Учётная запись заведена: $email."
 }
 
