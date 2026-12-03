@@ -48,7 +48,7 @@ services:
 
   backend:
     <<: *local
-    image: ghcr.io/stit-core-app/backend:v0.1.0
+    image: ghcr.io/stit-core-app/backend:v0.1.1
     container_name: ${PROJECT_NAME}-backend
     # Файлы стратегии бэкенд читает и пишет от UID и GID человека: ему открыты и папки, закрытые для
     # других, а файлы карт, которые он пишет, принадлежат человеку. Записи о таком пользователе в
@@ -74,7 +74,7 @@ services:
 
   backend-migrate:
     <<: *local
-    image: ghcr.io/stit-core-app/backend-migrate:v0.1.0
+    image: ghcr.io/stit-core-app/backend-migrate:v0.1.1
     container_name: ${PROJECT_NAME}-backend-migrate
 
   # Учётная запись человека — разовым запуском из make up, новый пароль — из make password. Повторный
@@ -83,7 +83,7 @@ services:
   # их нет.
   backend-seed-admin:
     <<: *local
-    image: ghcr.io/stit-core-app/backend:v0.1.0
+    image: ghcr.io/stit-core-app/backend:v0.1.1
     container_name: ${PROJECT_NAME}-backend-seed-admin
     restart: "no"
     profiles: [seed-admin]
@@ -99,6 +99,6 @@ services:
 
   frontend:
     <<: *local
-    image: ghcr.io/stit-core-app/frontend:v0.1.0
+    image: ghcr.io/stit-core-app/frontend:v0.1.1
     container_name: ${PROJECT_NAME}-frontend
     labels: !reset {}
