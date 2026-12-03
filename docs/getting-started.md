@@ -30,7 +30,7 @@ live-проверок `make doctor` без `.env` — норма, не паде�
 - Для каждого env опубликован домен с A-записью на IP соответствующего VPS (LE HTTP-01); сайту на
   корне нужна ещё запись `www.<домен>`, кабинету — `app.<домен>`, API бэкенда — `api.<домен>` (или одна
   wildcard-запись `*.<домен>`). Convention — `<env>.<домен>` или `<env>-<домен>`, но это вне шаблона.
-- Аккаунт в Gitea (`git.stit.tech`) с доступом к `<org>` и PAT для registry.
+- Аккаунт в Gitea (`git.stit.tech`) с доступом к `<org>`; PAT для registry — только у закрытого registry (шаг 1).
 - Локально: ansible 2.15+, git, ssh.
 
 ## 0. Форк
@@ -51,10 +51,11 @@ live-проверок `make doctor` без `.env` — норма, не паде�
 ## 1. Доступ к registry (один раз на проект)
 
 Образы сервис-репо (backend, frontend, site, бот) лежат в registry `REGISTRY_HOST` (дефолт
-`git.stit.tech`, Gitea): пушит их `/release` сервис-репо, VPS пуллит. Для pull каждому VPS нужен
-PAT (Gitea → Settings → Applications) — логин на шаге 3. Другой registry — `REGISTRY_HOST` в
-`.env` (шаг 4). Секреты проекта целиком живут в `.env` на VPS (шаги 4 и 6) — контракт
-`.claude/rules/multi-env.md`.
+`git.stit.tech`, Gitea): пушит их `/release` сервис-репо, VPS пуллит. Registry stit-core-app — публичный
+GHCR, `REGISTRY_HOST=ghcr.io` в `.env` (шаг 4): образы `ghcr.io/stit-core-app/<svc>` VPS скачивает без входа,
+PAT и логин не нужны. Закрытый registry, как Gitea, пускает только с логином: каждому VPS нужен PAT
+(Gitea → Settings → Applications), логин — на шаге 3. Секреты проекта целиком живут в `.env` на VPS (шаги 4
+и 6) — контракт `.claude/rules/multi-env.md`.
 
 ## 2. Bootstrap чистого VPS
 
@@ -75,7 +76,7 @@ ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml
 4. `stit-onboard` — `/opt/<project>-infra/`, ed25519 deploy key (печатает pubkey), clone из
    `<org>/infra` (упадёт на первом запуске — нет ключа в Gitea, см. шаг 3).
 
-## 3. Зарегистрировать deploy key + registry login
+## 3. Зарегистрировать deploy key и войти в закрытый registry
 
 Из вывода ansible скопируйте pubkey → `<org>/infra` → Settings → Deploy Keys (read-only).
 Перезапустите clone:
@@ -84,7 +85,8 @@ ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml
 ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml --tags onboard
 ```
 
-Логин в registry на VPS (PAT из шага 1; хост — `REGISTRY_HOST`, дефолт `git.stit.tech`):
+Публичному GHCR stit-core-app логин не нужен. Закрытый registry — логин на VPS (PAT из шага 1; хост —
+`REGISTRY_HOST`, дефолт `git.stit.tech`):
 
 ```bash
 ssh root@<vps> 'docker login git.stit.tech -u <user> -p <PAT>'
@@ -103,7 +105,7 @@ make new-env
 другая среда — `noindex` (сайт не-прод среды закрыт от индексации с первого деплоя; замок с паролем —
 `STAGING_BASIC_AUTH_USERS`, `.env.example § profile site`). Секреты профилей дописываются по
 необходимости (шаг 6). `CROWDSEC_BOUNCER_API_KEY` заполняется автоматически на
-первом деплое. Другой registry — допишите `REGISTRY_HOST` (см. `.env.example`). Строка
+первом деплое. Registry stit-core-app — GHCR: допишите `REGISTRY_HOST=ghcr.io` (см. `.env.example`). Строка
 `# COMPOSE_PROFILES=` закомментирована — раскомментируете по мере активации сервисов.
 
 ## 5. Первый деплой — минимальный стек
@@ -137,8 +139,8 @@ make ship          # commit + check + push + (на main) ssh-deploy
 3. `make ship` (без MSG, чистое дерево → push + deploy). Compose сам пересоздаёт
    сервисы, чей environment изменился.
 4. Сервис сервис-репо (`backend`, `frontend`, `site`) поднимает его первый тег: профиль в `COMPOSE_PROFILES` и
-   сразу `make bump SVC=<svc> TAG=vX.Y.Z` (образ — из registry, нужен логин из шага 3); профиль без тега роняет
-   `make deploy` (FAIL `image tags` в `make doctor`).
+   сразу `make bump SVC=<svc> TAG=vX.Y.Z` (образ — из registry; закрытому — логин из шага 3); профиль без тега
+   роняет `make deploy` (FAIL `image tags` в `make doctor`).
 
 Какой профиль какие переменные требует — `.claude/rules/multi-env.md § Profile-based opt-in`.
 

@@ -385,7 +385,8 @@ apt-get update && apt-get install --only-upgrade docker-ce docker-ce-cli contain
 
 - **`manifest unknown`** — такого тега нет в registry: образ выпускает `/release` сервис-репо;
   сверь тег с его релизом и повтори `make bump SVC=<svc> TAG=<tag>`.
-- **`unauthorized`** — VPS не залогинен в registry: оператор делает на VPS `docker login
-  <REGISTRY_HOST>` с PAT из Gitea (`docs/getting-started.md`, шаг 3).
+- **`unauthorized`** — у закрытого registry VPS в нём не залогинен: оператор делает на VPS `docker login
+  <REGISTRY_HOST>` с PAT из Gitea (`docs/getting-started.md`, шаг 3). Публичный GHCR stit-core-app логина не
+  требует: так он отвечает на образ, которого нет или который закрыт, — сверь путь образа и видимость пакета.
 - **Путь образа** — `${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<svc>`: `PROJECT_NAME` в `.env`
   должен совпадать с org, куда сервис-репо пушит образ (`docs/reference/ecosystem.md`).

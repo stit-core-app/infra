@@ -59,8 +59,9 @@ make ship  # render-configs перерендерит traefik.yml, traefik под
 
 3. **Gitea-репо** `<org>/infra` существует и склонирован из шаблона `project-infra-template-compose`.
 
-4. **Доступ к registry** `REGISTRY_HOST` (дефолт `git.stit.tech`) — Gitea-аккаунт с PAT, которым
-   VPS будет пуллить образы сервис-репо (нужен к активации профилей `backend`, `frontend` и `site`, шаг 7).
+4. **Доступ к registry** `REGISTRY_HOST` (дефолт `git.stit.tech`) — у закрытого registry Gitea-аккаунт с PAT,
+   которым VPS будет пуллить образы сервис-репо (нужен к активации профилей `backend`, `frontend` и `site`,
+   шаг 7). Публичному GHCR stit-core-app (`REGISTRY_HOST=ghcr.io`) PAT не нужен.
 
 Без любого из этих пунктов — стопори, проси подготовить.
 
@@ -186,10 +187,11 @@ make ship
 `www.${DOMAIN}`; порядок — `docs/reference/ecosystem.md` («Первый релиз сайта на среде»).
 
 **Backend** (и любой образ сервис-репо) тянется из `REGISTRY_HOST`, поэтому до его профиля VPS
-логинится в registry: оператор сам выполняет на VPS `docker login <REGISTRY_HOST>` с PAT из Gitea
-(PAT в чат не попадает — rule `env-local`); секция `profile backend` (с профилем `postgres`), затем `backend` в
-`COMPOSE_PROFILES` и сразу `make bump SVC=backend TAG=<tag>` — он ставит `BACKEND_TAG` и гоняет миграции нового
-тега раньше api. Бэкенд не стартует — runbook, «Backend в restart-loop».
+логинится в закрытый registry: оператор сам выполняет на VPS `docker login <REGISTRY_HOST>` с PAT из Gitea
+(PAT в чат не попадает — rule `env-local`); публичному GHCR stit-core-app логин не нужен. Дальше — секция
+`profile backend` (с профилем `postgres`), затем `backend` в `COMPOSE_PROFILES` и сразу
+`make bump SVC=backend TAG=<tag>` — он ставит `BACKEND_TAG` и гоняет миграции нового тега раньше api. Бэкенд не
+стартует — runbook, «Backend в restart-loop».
 
 **Frontend** (кабинет, `<org>/frontend`) — после бэкенда: его API — `/api` того же адреса. Секция
 `profile frontend` в `.env`, затем `frontend` в `COMPOSE_PROFILES` и сразу `make bump SVC=frontend TAG=<tag>`;
