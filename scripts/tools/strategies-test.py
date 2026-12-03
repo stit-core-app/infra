@@ -51,6 +51,28 @@ if "cp" in args:
 sys.exit(0)
 '''
 
+# Настоящий docker, но create_host_path в итоге compose config — как его пишет compose другой версии: одни
+# пишут поле false и опускают true, другие — наоборот (validate-local.sh, host_path_probe).
+FLIP_DOCKER = r'''import json, os, subprocess, sys
+real = os.environ["FLIP_REAL_DOCKER"]
+args = sys.argv[1:]
+if args[:1] != ["compose"] or "config" not in args or "json" not in args:
+    os.execv(real, [real] + args)
+p = subprocess.run([real] + args, stdout=subprocess.PIPE)
+if p.returncode != 0:
+    sys.stdout.buffer.write(p.stdout)
+    sys.exit(p.returncode)
+model = json.loads(p.stdout)
+for svc in (model.get("services") or {}).values():
+    for vol in svc.get("volumes") or []:
+        bind = vol.get("bind")
+        if isinstance(bind, dict) and "create_host_path" in bind:
+            del bind["create_host_path"]
+        elif isinstance(bind, dict):
+            bind["create_host_path"] = os.environ["FLIP_FALSE_SHOWN"] == "1"
+json.dump(model, sys.stdout)
+'''
+
 
 class Failed(Exception):
     pass
@@ -231,7 +253,18 @@ def mounts_of(root):
     return json.loads(p.stdout.decode("utf-8"))
 
 
-# Модель установки настоящим docker compose config: только разбор файлов, ни контейнеров, ни демона.
+# Bind с create_host_path: false в итоге compose config этого docker — проба, как в validate-local.sh.
+def host_path_false(docker):
+    probe = ("services:\n  probe:\n    image: scratch\n    volumes:\n      - type: bind\n        source: /\n"
+             "        target: /probe\n        bind:\n          create_host_path: false\n")
+    p = subprocess.run([docker, "compose", "--env-file", os.devnull, "--project-name", "host-path-probe", "-f", "-",
+                        "config", "--format", "json"], input=probe.encode(), stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=60, check=True)
+    return json.loads(p.stdout.decode("utf-8"))["services"]["probe"]["volumes"][0]["bind"]
+
+
+# Модель установки настоящим docker compose config: только разбор файлов, ни контейнеров, ни демона. У bind —
+# источник, цель, только чтение и создаст ли Docker папку сам: нет, если bind записан, как в пробе.
 def model(root, docker):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("COMPOSE_", "LOCAL_"))}
     env["PATH"] = os.path.dirname(docker) + os.pathsep + env.get("PATH", "")
@@ -239,7 +272,9 @@ def model(root, docker):
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     check(p.returncode == 0, "модель установки не собралась: %s" % p.stderr.decode("utf-8", "replace")[-300:])
     backend = json.loads(p.stdout.decode("utf-8"))["services"]["backend"]
-    binds = sorted((v["source"], v["target"], bool(v.get("read_only")), (v.get("bind") or {}).get("create_host_path"))
+    false = host_path_false(docker).get("create_host_path")
+    binds = sorted((v["source"], v["target"], bool(v.get("read_only")),
+                    not (isinstance(v.get("bind"), dict) and v["bind"].get("create_host_path") is false))
                    for v in backend.get("volumes") or [] if v.get("type") == "bind" and v["target"] != "/app-data")
     return backend["environment"].get("PROJECTS_DIR"), binds
 
@@ -365,6 +400,26 @@ def scenario(base, stub, docker):
     text = p.stdout.decode("utf-8", "replace")
     bad = [x for x in text.splitlines() if "стратег" in x or "PROJECTS_DIR" in x or "папк" in x or "прервалась" in x]
     check(p.returncode in (0, 1, 3) and not bad, "правила установки со стратегиями: %s" % text)
+    # Запись create_host_path: false в итоге compose config — как у compose другой версии: проба её видит,
+    # модель и правила установки — те же.
+    flip = os.path.join(base, "flip")
+    write(os.path.join(base, "flip-docker.py"), FLIP_DOCKER)
+    write(os.path.join(flip, "docker"), '#!/bin/sh\nexec %s -I %s "$@"\n'
+          % (shlex.quote(sys.executable), shlex.quote(os.path.join(base, "flip-docker.py"))), 0o755)
+    shown = "create_host_path" in host_path_false(docker)
+    os.environ.update(FLIP_REAL_DOCKER=docker, FLIP_FALSE_SHOWN="1" if shown else "")
+    check(("create_host_path" in host_path_false(os.path.join(flip, "docker"))) != shown,
+          "подставной docker пишет create_host_path: false так же, как настоящий")
+    flipped = model(root, os.path.join(flip, "docker"))
+    check(flipped == (projects_dir, binds),
+          "модель стратегий по одной, другая запись create_host_path: %r" % (flipped,))
+    q = subprocess.run(["bash", os.path.join(root, "scripts", "tools", "validate-local.sh"), ".env"], cwd=root,
+                       env=dict(clean_env(home, flip, log)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       timeout=60)
+    out = q.stdout.decode("utf-8", "replace")
+    bad = [x for x in out.splitlines() if "стратег" in x or "PROJECTS_DIR" in x or "папк" in x or "прервалась" in x]
+    check(q.returncode == p.returncode and not bad, "правила установки, другая запись create_host_path: %s" % out)
+    n += 3
     # Список не той формы: стратегия вне общей папки, вложенная, домашняя; без стратегий — PROJECTS_DIR задан.
     if p.returncode != 3:
         none = subprocess.run([sys.executable, "-I", os.path.join(root, "scripts", "strategies.py"), "render"],
@@ -388,6 +443,18 @@ def scenario(base, stub, docker):
                                stderr=subprocess.STDOUT, timeout=60)
             out = p.stdout.decode("utf-8", "replace")
             check(p.returncode == 1 and text in out, "правила установки, список %r: код %d, %s" % (forks, p.returncode, out))
+            n += 1
+        # Стратегия без create_host_path: false — Docker создал бы её папку сам, от root: при любой записи поля.
+        body = subprocess.run([sys.executable, "-I", os.path.join(root, "scripts", "strategies.py"), "render", acme],
+                              check=True, stdout=subprocess.PIPE).stdout.decode("utf-8")
+        write(sample, body.replace("        bind:\n          create_host_path: false\n", ""))
+        for path in (os.path.dirname(docker), flip):
+            q = subprocess.run(["bash", os.path.join(root, "scripts", "tools", "validate-local.sh"), ".env", sample],
+                               cwd=root, env=dict(clean_env(home, path, log)), stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=60)
+            out = q.stdout.decode("utf-8", "replace")
+            check(q.returncode == 1 and "стратегию %s Docker создаст сам" % acme in out,
+                  "правила установки, стратегия без create_host_path: код %d, %s" % (q.returncode, out))
             n += 1
     n += 2
 

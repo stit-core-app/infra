@@ -84,6 +84,7 @@ import itertools
 import json
 import os
 import re
+import subprocess
 import sys
 
 
@@ -176,6 +177,30 @@ def within(path, parent):
     return path.startswith(parent.rstrip("/") + "/")
 
 
+# create_host_path: false в итоге compose config версии compose пишут по-разному: одни — полем false, а
+# другие (Compose 2.40 из пакета Ubuntu) поле со значением false опускают и пишут только true. Как пишет
+# этот compose — по пробе: bind с create_host_path: false; проба не собралась — нужно поле false.
+def host_path_probe():
+    probe = ("services:\n  probe:\n    image: scratch\n    volumes:\n      - type: bind\n        source: /\n"
+             "        target: /probe\n        bind:\n          create_host_path: false\n")
+    try:
+        p = subprocess.run(["docker", "compose", "--env-file", os.devnull, "--project-name", "host-path-probe",
+                            "-f", "-", "config", "--format", "json"], input=probe.encode(),
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        bind = json.loads(p.stdout.decode("utf-8"))["services"]["probe"]["volumes"][0]["bind"]
+    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
+        bind = None
+    return bind.get("create_host_path") if isinstance(bind, dict) else False
+
+
+HOST_PATH_FALSE = host_path_probe()
+
+
+def no_host_path(vol):
+    bind = vol.get("bind")
+    return isinstance(bind, dict) and bind.get("create_host_path") is HOST_PATH_FALSE
+
+
 for name, svc in sorted(services.items()):
     for key in ("privileged", "cap_add", "devices", "device_cgroup_rules", "volumes_from", "configs", "secrets", "build"):
         if svc.get(key):
@@ -192,15 +217,15 @@ for name, svc in sorted(services.items()):
         own = vol.get("type") == "bind" and name == "backend"
         if own and os.path.realpath(source) == repo + "/app-data":
             app_mounts.append((os.path.normpath(target), bool(vol.get("read_only"))))
-            if (vol.get("bind") or {}).get("create_host_path") is not False:
+            if not no_host_path(vol):
                 bad.append("backend: папку данных приложения Docker создаст сам, от root — нужно create_host_path: false")
         elif own and mode == "folder" and os.path.normpath(source) == projects:
             mounted.append((os.path.normpath(target), bool(vol.get("read_only"))))
-            if (vol.get("bind") or {}).get("create_host_path") is not False:
+            if not no_host_path(vol):
                 bad.append("backend: папку проектов Docker создаст сам, от root — нужно create_host_path: false")
         elif own and mode == "forks" and source.startswith("/") and not os.path.realpath(source).startswith(repo + "/configs/"):
             forks.append((os.path.normpath(source), os.path.normpath(target), bool(vol.get("read_only"))))
-            if (vol.get("bind") or {}).get("create_host_path") is not False:
+            if not no_host_path(vol):
                 bad.append(f"backend: стратегию {source} Docker создаст сам, от root — нужно create_host_path: false")
         elif vol.get("type") != "bind" or not os.path.realpath(source).startswith(repo + "/configs/"):
             bad.append(f"{name}: монтирует с компьютера не конфиги репо ({target})")
