@@ -367,7 +367,7 @@ def scenario(stub, base):
     inner = install(projects, "inside", projects, stub.port)
     before = len(stub.log)
     rc, out, err = make(inner, "agent-login")
-    check(rc != 0 and "папке проектов" in err and len(stub.log) == before,
+    check(rc != 0 and "видит приложение" in err and len(stub.log) == before,
           "вход в установке внутри папки проектов: код %d, %s" % (rc, err.strip()))
     n += 1
     return n

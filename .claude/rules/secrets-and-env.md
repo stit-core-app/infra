@@ -49,8 +49,8 @@ envsubst'ом (`scripts/render-configs.sh`).
   нет (`make agent-login`). Пароля в нём нет, но кто прочтёт файл, войдёт в приложение до конца срока
   входа. Закрыть вход — `make agent-logout`.
 - Чужая переменная шелла с именем ключа `.env` в `make up` и `make down` не действует:
-  `scripts/local.sh` снимает её перед compose. Порт и папку первого запуска задают `LOCAL_PORT` и
-  `LOCAL_PROJECTS_DIR` из шелла.
+  `scripts/local.sh` снимает её перед compose. Порт и общую папку стратегий первого запуска задают
+  `LOCAL_PORT` и `LOCAL_PROJECTS_DIR` из шелла.
 
 ## Multi-env
 

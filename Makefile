@@ -1,4 +1,4 @@
-.PHONY: help up down password update rebuild uninstall agent-login api agent-logout validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
+.PHONY: help up down password update rebuild uninstall agent-login api agent-logout strategies strategy-add strategy-remove strategy-connect validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
 
 SHELL := /usr/bin/env bash
 
@@ -11,7 +11,7 @@ SHELL := /usr/bin/env bash
 # профилей и image-теги (<SVC>_TAG — бампаются строго через .env, верб `bump`).
 # .env — единственный источник секретов (см. .claude/rules/secrets-and-env.md).
 # У локальной установки (ENV=local в .env, её ставит make up) модель своя: список
-# фрагментов — scripts/local.sh, последним ложится compose.local.yml.
+# фрагментов — scripts/local.sh, поверх них compose.local.yml и файл папки проектов.
 LOCAL := $(shell bash scripts/local.sh is-local && echo 1)
 COMPOSE_ARGS := --env-file .env \
                 $(if $(LOCAL),$(shell bash scripts/local.sh files),-f docker-compose.yml $(addprefix -f ,$(wildcard compose/*.yml)))
@@ -23,7 +23,7 @@ help: ## сгруппированный список команд
 
 ##@ LOCAL
 # Приложение на этом компьютере, без сервера: compose.local.yml и scripts/local.sh.
-up: ## локальная установка: первый запуск спросит папку проектов, логин и пароль, потом — просто поднимает; порт первого запуска — LOCAL_PORT=
+up: ## локальная установка: первый запуск спросит логин и пароль и положит пустой список стратегий, потом — просто поднимает; порт первого запуска — LOCAL_PORT=
 	@bash scripts/local.sh up
 
 down: ## остановить локальную установку; база остаётся
@@ -46,7 +46,7 @@ rebuild: ## база заново из файлов стратегий, в те�
 
 # Образы и учебный проект удаляют только IMAGES=1 и APP_DATA=1 из командной строки: одноимённые переменные
 # окружения их не тронут.
-uninstall: ## удалить установку, в терминале: контейнеры, базу, .env и вход агента; образы — только с IMAGES=1, учебный проект — с APP_DATA=1; файлы стратегий остаются
+uninstall: ## удалить установку, в терминале: контейнеры, базу, .env, вход агента и список стратегий; образы — только с IMAGES=1, учебный проект — с APP_DATA=1; файлы стратегий остаются
 	@bash scripts/local.sh uninstall "$(if $(filter command line,$(origin IMAGES)),$(IMAGES))" "$(if $(filter command line,$(origin APP_DATA)),$(APP_DATA))"
 
 # Агент шлёт запросы в API установки командой scripts/agent.py: человек один раз входит паролем, в
@@ -66,6 +66,34 @@ api: ## запрос агента в API установки его входом:
 
 agent-logout: ## закрыть вход агента и удалить .agent-session
 	@$(AGENT) logout
+
+# Подключить стратегии (скилл connect-strategies) — scripts/strategies.py: поиск форков в названных папках,
+# список подключённых стратегий установки projects.local.yml и подключение проекта входом агента. DIRS, DIR,
+# ORG, NAME и DESC уходят команде окружением как есть, как M, P и BODY у make api. Совместим ли формат форка,
+# make strategies сверяет по описи утилиты слоя запущенного бэкенда; стек не поднят — «проверит подключение».
+STRATEGIES = command -v python3 >/dev/null || { echo "ERR: подключению стратегий нужен python3" >&2; exit 2; }; python3 -I scripts/strategies.py
+unexport DIRS DIR ORG NAME DESC
+strategies: export STRATEGY_DIRS := $(value DIRS)
+strategy-add strategy-remove strategy-connect: export STRATEGY_DIR := $(value DIR)
+strategy-connect: export STRATEGY_ORG := $(value ORG)
+strategy-connect: export STRATEGY_NAME := $(value NAME)
+strategy-connect: export STRATEGY_DESC := $(value DESC)
+
+strategies: ## стратегии: без DIRS — что подключено; DIRS='~/projects ~/work' — поиск форков до 3 уровней, список до подключения (FORMAT=json)
+	@if [ -z "$$STRATEGY_DIRS" ]; then $(STRATEGIES) list; exit; fi; \
+	manifest=$$(mktemp) || exit 2; trap 'rm -f "$$manifest"' EXIT; \
+	bash scripts/local.sh manifest "$$manifest" 2>/dev/null || : >"$$manifest"; \
+	$(STRATEGIES) find "$$STRATEGY_DIRS" --manifest="$$manifest" $(if $(filter json,$(FORMAT)),--json)
+
+strategy-add: ## форк — в список подключённых стратегий, на запись и по тому же пути: make strategy-add DIR=<форк>; потом make up. Установку с одной папкой проектов переводит только SWITCH=1
+	@$(STRATEGIES) add "$$STRATEGY_DIR" $(if $(filter 1,$(SWITCH)),--switch)
+
+strategy-remove: ## форк — из списка подключённых стратегий: make strategy-remove DIR=<форк>; потом make up. Папку не трогает
+	@$(STRATEGIES) remove "$$STRATEGY_DIR"
+
+strategy-connect: ## подключить проект входом агента: make strategy-connect DIR=<форк> ORG=<организация> NAME=<имя> [DESC=<описание>] — connectProject и loadProject
+	@if [ -n "$$STRATEGY_DESC" ]; then $(STRATEGIES) connect "$$STRATEGY_DIR" "$$STRATEGY_ORG" "$$STRATEGY_NAME" "$$STRATEGY_DESC"; \
+	else $(STRATEGIES) connect "$$STRATEGY_DIR" "$$STRATEGY_ORG" "$$STRATEGY_NAME"; fi
 
 ##@ LOOP
 validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека + команда агента + вербы установки (FORMAT=detailed)
@@ -103,7 +131,7 @@ render: ## envsubst для configs/**/*.tpl из .env
 #
 # Форма .env проверяется раньше, чем его прочтут compose и шелл скрипта: на строке не той
 # формы они сами печатают её кусок — хеш замка, пароль. Без .env проверять нечего.
-up down password update rebuild uninstall agent-login api agent-logout ps logs restart recreate build bump migrate restore-pg: env-form
+up down password update rebuild uninstall agent-login api agent-logout strategies strategy-add strategy-remove strategy-connect ps logs restart recreate build bump migrate restore-pg: env-form
 env-form:
 	@bash scripts/preflight-env.sh form
 

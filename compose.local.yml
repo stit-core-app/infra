@@ -1,7 +1,8 @@
 # Локальная установка — приложение на компьютере человека (ENV=local в .env, make up и make down).
-# Файл ложится последним поверх docker-compose.yml и фрагментов compose/: их список — в
-# scripts/local.sh. Серверный стек (make deploy) его не берёт. Нужен Docker Compose ≥ 2.24.4:
-# раньше не было тегов !reset и !override.
+# Файл ложится поверх docker-compose.yml и фрагментов compose/: их список — в scripts/local.sh.
+# Последним идёт файл папки проектов: projects.local.yml установки — стратегии, подключённые по
+# одной, — а без него compose.local.folder.yml — папка проектов целиком. Серверный стек (make
+# deploy) их не берёт. Нужен Docker Compose ≥ 2.24.4: раньше не было тегов !reset и !override.
 #
 # Отличия от сервера:
 #   - вход слушает только 127.0.0.1, без Let's Encrypt, CrowdSec и docker-сокета: маршруты
@@ -60,17 +61,8 @@ services:
       APP_ENV: prod
       # Адрес кабинета, как в заголовке Origin его страницы.
       HTTP_CORS_ORIGINS: http://localhost:${LOCAL_PORT}
-      # Папка проектов: путь в контейнере тот же, что у человека и его агента. Бэкенд пишет в неё
-      # только файлы карт — временным файлом и переименованием; git и хуки проектов не запускает:
-      # коммитит человек или его агент.
-      PROJECTS_DIR: ${LOCAL_PROJECTS_DIR}
+    # Папку проектов (PROJECTS_DIR и что из неё видно) задаёт файл папки проектов — он идёт последним.
     volumes:
-      - type: bind
-        source: ${LOCAL_PROJECTS_DIR:?нет в .env}
-        target: ${LOCAL_PROJECTS_DIR:?нет в .env}
-        bind:
-          # Папки нет — отказ, а не пустая папка от root.
-          create_host_path: false
       # Данные приложения (APP_DATA_DIR, встроенный проект) — папка app-data в папке установки, а не том
       # сервера: её создаёт make up, владелец — человек, права 0750.
       - type: bind

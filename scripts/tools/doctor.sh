@@ -15,8 +15,9 @@
 # make check остаётся зелёным.
 #
 # Локальная установка (ENV=local в .env, make up): модель — её, ключи — свои, а проверки
-# сервера (рендер, DNS, теги, боты) пропускаются. Сверх них — права .env, папка проектов и
-# пользователь: см. local install, и правила модели и входа: см. local rules.
+# сервера (рендер, DNS, теги, боты) пропускаются. Сверх них — права .env, папка проектов или
+# подключённые стратегии на запись и пользователь: см. local install, и правила модели и входа:
+# см. local rules.
 #
 # Arg: --full — печатать захваченный stderr WARN/FAIL-проверок.
 #
@@ -235,7 +236,8 @@ case "$bots_status" in
 esac
 
 # 10. Локальная установка: секреты и вход агента читает только её хозяин, папка проектов на месте и
-#     доступна, а файлы в ней приложение читает и пишет от имени того, кто его поднимает.
+#     доступна — у стратегий по одной (projects.local.yml) каждая подключённая стратегия и её папка карт
+#     docs/xpm открыты на запись, — а файлы в них приложение читает и пишет от имени того, кто его поднимает.
 if [ "$local_env" = 0 ]; then
   st "local install" SKIP "не локальная установка"
 elif [ "$env_rc" -ne 0 ]; then
@@ -247,8 +249,21 @@ else
     [ -n "$(find .env -perm 600)" ] || echo "права .env — не 600: chmod 600 .env"
     [ ! -e .agent-session ] || [ -n "$(find .agent-session -perm 600)" ] ||
       echo "права .agent-session — не 600: chmod 600 .agent-session"
-    { [ -d "${LOCAL_PROJECTS_DIR:-}" ] && [ -r "${LOCAL_PROJECTS_DIR:-}" ] && [ -w "${LOCAL_PROJECTS_DIR:-}" ]; } ||
-      echo "папки проектов нет или в неё нельзя писать (LOCAL_PROJECTS_DIR)"
+    if [ -f projects.local.yml ]; then
+      [ -d "${LOCAL_PROJECTS_DIR:-}" ] || echo "общей папки стратегий нет (LOCAL_PROJECTS_DIR)"
+      while IFS= read -r fork; do
+        if [ ! -d "$fork" ]; then
+          echo "подключённой стратегии нет на месте: $fork — верните папку или make strategy-remove DIR=\"$fork\""
+        elif [ ! -r "$fork" ] || [ ! -w "$fork" ] || [ ! -x "$fork" ]; then
+          echo "в подключённую стратегию нельзя писать: $fork"
+        elif [ -d "$fork/docs/xpm" ] && { [ ! -w "$fork/docs/xpm" ] || [ ! -x "$fork/docs/xpm" ]; }; then
+          echo "в папку карт подключённой стратегии нельзя писать: $fork/docs/xpm"
+        fi
+      done < <(sed -n 's/^[[:space:]]*source:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' projects.local.yml)
+    else
+      { [ -d "${LOCAL_PROJECTS_DIR:-}" ] && [ -r "${LOCAL_PROJECTS_DIR:-}" ] && [ -w "${LOCAL_PROJECTS_DIR:-}" ]; } ||
+        echo "папки проектов нет или в неё нельзя писать (LOCAL_PROJECTS_DIR)"
+    fi
     [ "${LOCAL_UID:-}:${LOCAL_GID:-}" = "$(id -u):$(id -g)" ] ||
       echo "файлы читает и пишет другой пользователь (LOCAL_UID, LOCAL_GID): нужен $(id -u):$(id -g)"
     if [ -e app-data ]; then

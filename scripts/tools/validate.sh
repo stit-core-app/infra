@@ -5,7 +5,7 @@
 # (skills/rules) + умолчания безопасности edge + один адрес кабинета + синтаксис
 # шелл-скриптов стека и форма расписаний + команда агента (тест на подставном API) + новый
 # пароль установки (тест с подставным docker) + обновить, собрать базу заново и удалить
-# (тест с подставными docker и API).
+# (тест с подставными docker и API) + подключить стратегии (тест на выдуманных форках).
 # Concise-by-default (строка на проверку + каноничный хвост):
 #   OK              — все проверки прошли/skip
 #   FAIL: <чеки>    — список упавших, exit 1
@@ -113,13 +113,31 @@ else
 fi
 
 # 1б. Правила установки по итогу модели и разобранным конфигам входа: порт, имена, папка проектов,
-#     образы, ключи, маршруты — список в scripts/tools/validate-local.sh. Всегда на образцовом env:
+#     образы, ключи, маршруты — список в scripts/tools/validate-local.sh. Всегда на образцовом env, в
+#     обоих видах установки: папка проектов целиком и стратегии по одной — две в списке и ни одной.
 #     .env установки по тем же правилам проверяет make doctor.
 envf=$(mktemp); bash scripts/local.sh sample-env > "$envf"
-cap=$(bash scripts/tools/validate-local.sh "$envf" 2>&1); rc=$?
-rm -f "$envf"
+two=$(mktemp); none=$(mktemp)
+if command -v python3 >/dev/null; then
+  python3 -I scripts/strategies.py render "/srv/my projects/acme/strategy" "/srv/my projects/beta" > "$two"
+  python3 -I scripts/strategies.py render > "$none"
+  views="folder two none"
+else
+  views="folder"
+fi
+cap=""; rc=0; seen=""
+for view in $views; do
+  case $view in
+    folder) out=$(bash scripts/tools/validate-local.sh "$envf" 2>&1); r=$?; name="папка проектов" ;;
+    two) out=$(bash scripts/tools/validate-local.sh "$envf" "$two" 2>&1); r=$?; name="две стратегии" ;;
+    none) out=$(bash scripts/tools/validate-local.sh "$envf" "$none" 2>&1); r=$?; name="без стратегий" ;;
+  esac
+  seen="$seen${seen:+, }$name"
+  [ "$r" -eq 0 ] || { cap="$cap${cap:+$'\n'}$name: $out"; [ "$rc" -eq 1 ] || rc=$r; }
+done
+rm -f "$envf" "$two" "$none"
 case $rc in
-  0) rec "local rules" PASS "образцовый env установки" "OK — образцовый env установки" ;;
+  0) rec "local rules" PASS "образцовый env установки: $seen" "OK — образцовый env установки: $seen" ;;
   3) rec "local rules" SKIP "$cap" "$cap" ;;
   *) note=$(printf '%s' "$cap" | paste -sd';' - | sed 's/;/; /g')
      rec "local rules" FAIL "${note:-scripts/tools/validate-local.sh: код $rc}" "$cap" ;;
@@ -168,7 +186,7 @@ if ! command -v yamllint >/dev/null; then
   rec "yamllint" SKIP "не установлен" "yamllint не установлен (pip install yamllint)"
 else
   if cap=$(yamllint -d "{extends: relaxed, rules: {line-length: disable}}" \
-             configs/ compose/ docker-compose.yml compose.local.yml 2>&1); then
+             configs/ compose/ docker-compose.yml compose.local.yml compose.local.folder.yml 2>&1); then
     rec "yamllint" PASS "" "OK"
   else
     rec "yamllint" FAIL "" "$cap"
@@ -492,6 +510,21 @@ else
     0) rec "local verbs" PASS "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
     3) rec "local verbs" SKIP "$cap" "$cap" ;;
     *) rec "local verbs" FAIL "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
+  esac
+fi
+
+# 13. Подключить стратегии (make strategies, strategy-add, strategy-remove, strategy-connect) и два вида установки —
+#     тестом во временной папке: своя домашняя папка с выдуманными форками, копия установки, подставные docker и
+#     API; модель — docker compose config. Поиск и причины «не подключаю», адрес origin не попадает в вывод, список
+#     монтирования и отказы, подключение и переезд, make up и make doctor в обоих видах, первый make up.
+if ! command -v python3 >/dev/null; then
+  rec "local strategies" SKIP "python3 не установлен" "python3 не установлен — пропускаем"
+else
+  cap=$(python3 -I scripts/tools/strategies-test.py 2>&1); rc=$?
+  case $rc in
+    0) rec "local strategies" PASS "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
+    3) rec "local strategies" SKIP "$cap" "$cap" ;;
+    *) rec "local strategies" FAIL "$(printf '%s\n' "$cap" | tail -n 1)" "$cap" ;;
   esac
 fi
 

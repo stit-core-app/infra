@@ -20,14 +20,23 @@
 # Внутренности вербов, make validate и make doctor:
 #   is-local    код 0 — в .env этой папки локальная установка (ENV=local)
 #   files       compose-файлы её модели (-f …)
-#   config      итог модели в JSON при всех профилях: config <env-файл>
+#   config      итог модели в JSON при всех профилях: config <env-файл> [<список стратегий>]
 #   sample-env  образцовый .env: на нём make validate собирает модель
+#   manifest    опись утилиты слоя образа бэкенда в файл: manifest <файл>; стек не поднят — код 1
 #
-# Вопросов три: папка проектов, логин и пароль. Остальное берётся с машины (UID и GID, имя и почта
-# git) или создаётся здесь (секреты). Пароль не попадает ни в .env, ни в аргументы команд: база
-# хранит только его хэш. Без терминала (запускает агент) папку даёт LOCAL_PROJECTS_DIR, а логин и
-# пароль спросит следующий make up в терминале. Другой порт — LOCAL_PORT=<порт> на первом запуске,
-# потом — правка .env и make up.
+# Вопросов два: логин и пароль. Остальное берётся с машины (UID и GID, имя и почта git, домашняя
+# папка) или создаётся здесь (секреты). Пароль не попадает ни в .env, ни в аргументы команд: база
+# хранит только его хэш. Без терминала (запускает агент) логин и пароль спросит следующий make up в
+# терминале. Стратегии первый запуск не подключает: он кладёт пустой список projects.local.yml, их
+# подключает агент — скилл connect-strategies. Общая папка стратегий LOCAL_PROJECTS_DIR — домашняя,
+# другая — LOCAL_PROJECTS_DIR=<папка> на первом запуске. Другой порт — LOCAL_PORT=<порт> на первом
+# запуске, потом — правка .env и make up.
+#
+# Папка проектов у бэкенда — одним из двух файлов модели, последним (files):
+#   projects.local.yml        список подключённых стратегий установки: каждая — своей папкой, по тому же
+#                             пути и на запись (scripts/strategies.py). Кладёт его только первый запуск
+#   compose.local.folder.yml  файла списка нет — установка с одной папкой проектов: LOCAL_PROJECTS_DIR
+#                             целиком. make up, make update и make rebuild её вид не меняют
 #
 # Bash 3.2 (macOS) и утилиты BSD: без mapfile, declare -A, sed -i и GNU-ключей.
 set -euo pipefail
@@ -48,6 +57,9 @@ SESSION_FILES=".agent-session .agent-session.lock"
 # Данные приложения — встроенный проект с правками учебных карт (APP_DATA_DIR бэкенда, compose.local.yml):
 # папка в папке установки, владелец — человек, права 0750.
 DATA_DIR=app-data
+# Список подключённых стратегий установки; config <env-файл> <список> подменяет его образцом make validate.
+MOUNTS=projects.local.yml
+mounts=$MOUNTS
 
 die() { printf 'ERR: %s\n' "$*" >&2; exit 1; }
 
@@ -55,7 +67,51 @@ files() {
   local f
   printf '%s' '-f docker-compose.yml'
   for f in $FRAGMENTS; do printf ' -f compose/%s.yml' "$f"; done
-  printf ' -f compose.local.yml\n'
+  if [ -f "$mounts" ]; then
+    printf ' -f compose.local.yml -f %s\n' "$mounts"
+  else
+    printf ' -f compose.local.yml -f compose.local.folder.yml\n'
+  fi
+}
+
+# Пустой список стратегий — тот же текст, что пишет scripts/strategies.py без форков (держит тест
+# local strategies у make validate).
+empty_mounts() {
+  cat <<'EOF'
+# Стратегии, подключённые к приложению: бэкенд видит каждую своей папкой — по тому же пути и на запись,
+# а остальное в папке проектов (LOCAL_PROJECTS_DIR) ему не видно. Файл ведут make strategy-add и
+# make strategy-remove (скилл connect-strategies), новый список действует после make up.
+services:
+  backend:
+    environment:
+      # Подключённых стратегий нет: у бэкенда нет папки проектов, подключение отвечает 503.
+      PROJECTS_DIR: ""
+EOF
+}
+
+# Папки проектов на месте, иначе compose не поднимет бэкенд: каждая подключённая стратегия списка или
+# папка проектов целиком. Папка целиком — не домашняя и не над ней: в домашней ключи и пароли.
+check_projects() {
+  local dir real home
+  if [ -f "$MOUNTS" ]; then
+    while IFS= read -r dir; do
+      [ -d "$dir" ] && continue
+      printf 'ERR: %s\n' "подключённой стратегии нет на месте: $dir. Вернули папку — make up; не нужна — make strategy-remove DIR=\"$dir\", затем make up." >&2
+      return 1
+    done < <(sed -n 's/^[[:space:]]*source:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$MOUNTS")
+    return 0
+  fi
+  dir=$(val LOCAL_PROJECTS_DIR)
+  real=$(cd "$dir" 2>/dev/null && pwd -P) || {
+    printf 'ERR: %s\n' "папки проектов нет: $dir (LOCAL_PROJECTS_DIR в .env)." >&2
+    return 1
+  }
+  home=$(cd "$HOME" && pwd -P)
+  case "$home/" in
+    "${real%/}/"*)
+      printf 'ERR: %s\n' "папка проектов $dir — вся домашняя папка или папка над ней: приложение видело бы её целиком. Подключайте стратегии по одной — README, «Переезд на подключение стратегий»." >&2
+      return 1 ;;
+  esac
 }
 
 # Значение ключа — последняя строка KEY=… без обрамляющих кавычек (как в preflight-env.sh).
@@ -196,21 +252,19 @@ ask() {
 port_ok() { [[ $1 =~ ^[1-9][0-9]{3,4}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]; }
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
-# Папка проектов → dir: полный путь, как его пишут человек и его агент. Домашняя папка целиком и
-# всё выше неё — отказ: в ней ключи и пароли, а приложение читает папку целиком.
+# Общая папка стратегий → dir: полный путь, как его пишут человек и его агент. Бэкенд видит в ней только
+# подключённые стратегии (projects.local.yml), поэтому подходит и домашняя; корень файловой системы —
+# отказ: бэкенд с ним не стартует.
 use_projects_dir() {
-  local path=$1 real home
+  local path=$1
   case $path in
     "~") path=$HOME ;;
     "~/"*) path=$HOME/${path#??} ;;
   esac
   [ -d "$path" ] || { echo "Нет такой папки: $path"; return 1; }
-  path=$(cd "$path" && pwd) && real=$(cd "$path" && pwd -P) && home=$(cd "$HOME" && pwd -P) ||
-    { echo "Папка не открывается: $1"; return 1; }
-  case "$home/" in
-    "${real%/}/"*) echo "Нужна папка с проектами, а не вся домашняя папка: приложение прочтёт её целиком."; return 1 ;;
-  esac
-  { [ -r "$path" ] && [ -w "$path" ]; } || { echo "Нет прав на чтение и запись: $path"; return 1; }
+  path=$(cd "$path" && pwd) || { echo "Папка не открывается: $1"; return 1; }
+  [ "$(cd "$path" && pwd -P)" != / ] ||
+    { echo "Корень файловой системы не подойдёт: нужна папка, в которой лежат стратегии, например домашняя."; return 1; }
   env_line LOCAL_PROJECTS_DIR "$path" >/dev/null ||
     { echo "В пути есть и одинарная кавычка, и знак \", \$, \` или \\ — переименуйте папку: $path"; return 1; }
   dir=$path
@@ -254,17 +308,8 @@ first_run() {
   port_ok "$port" || die "LOCAL_PORT=$port не подходит: нужно число от 1024 до 65535."
   ! port_busy "$port" || die "порт $port занят другой программой. Выберите другой: LOCAL_PORT=<порт> make up"
 
-  if [ -n "${LOCAL_PROJECTS_DIR:-}" ]; then
-    use_projects_dir "$LOCAL_PROJECTS_DIR" || exit 1
-  elif [ -t 0 ]; then
-    echo "Первый запуск: три вопроса — папка проектов, логин и пароль."
-    while :; do
-      ask dir "Папка с проектами" "$HOME/git"
-      use_projects_dir "$dir" && break
-    done
-  else
-    die "первый запуск задаёт вопросы: запустите make up в терминале. Без терминала — LOCAL_PROJECTS_DIR=<папка> make up."
-  fi
+  use_projects_dir "${LOCAL_PROJECTS_DIR:-$HOME}" || exit 1
+  [ ! -t 0 ] || echo "Первый запуск: два вопроса — логин и пароль."
 
   git_name=$(git config --global --get user.name || true)
   git_email=$(git config --global --get user.email || true)
@@ -280,8 +325,11 @@ first_run() {
   [ ! -t 0 ] || ask_account "$git_email"
 
   content=$(render_env "$port" "$dir" "$(id -u)" "$(id -g)" "$git_name" "$git_email" "$(secret)" "$(secret)")
+  # Новая установка подключает стратегии по одной: список пуст, пока их не подключит агент. Список,
+  # оставшийся в папке, остаётся как есть.
+  [ -e "$MOUNTS" ] || empty_mounts >"$MOUNTS" || die "список стратегий $MOUNTS не создаётся в $PWD (причина — выше)."
   (umask 077 && printf '%s\n' "$content" >.env)
-  echo "Создан .env (права 600). Папка проектов — $dir, файлы читает и пишет $(id -un) ($(id -u):$(id -g)), имя учётной записи — $git_name."
+  echo "Создан .env (права 600). Стратегии подключаются по одной — скилл connect-strategies агента, их общая папка — $dir; файлы читает и пишет $(id -un) ($(id -u):$(id -g)), имя учётной записи — $git_name."
 }
 
 db() { compose exec -T postgres psql -U "$(val POSTGRES_USER)" -d "$(val POSTGRES_DB)" -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }
@@ -309,8 +357,9 @@ confirm() {
   [ "$answer" = "$1" ]
 }
 
-# Стек целиком, с миграциями init-контейнером до старта бэкенда; папку данных приложения бэкенд ждёт готовой.
-start() { app_data && compose up -d --remove-orphans --wait --wait-timeout 180; }
+# Стек целиком, с миграциями init-контейнером до старта бэкенда; папку данных приложения и папки проектов
+# бэкенд ждёт готовыми.
+start() { app_data && check_projects && compose up -d --remove-orphans --wait --wait-timeout 180; }
 
 # Папка данных приложения: нет — создаётся с правами 0750; есть — она должна быть папкой человека, на
 # запись: бэкенд пишет в неё от его UID и GID.
@@ -516,8 +565,13 @@ uninstall() {
   esac
   installed
   [ -t 0 ] || die "установку удаляют в терминале: make uninstall в папке установки."
-  echo "Удаление установки: контейнеры, база, очередь событий, .env и вход агента."
-  echo "Файлы в папке проектов ($(val LOCAL_PROJECTS_DIR)) остаются как есть."
+  if [ -f "$MOUNTS" ]; then
+    echo "Удаление установки: контейнеры, база, очередь событий, .env, вход агента и список подключённых стратегий ($MOUNTS)."
+    echo "Сами стратегии остаются как есть."
+  else
+    echo "Удаление установки: контейнеры, база, очередь событий, .env и вход агента."
+    echo "Файлы в папке проектов ($(val LOCAL_PROJECTS_DIR)) остаются как есть."
+  fi
   if [ -n "$with_data" ]; then
     echo "С APP_DATA=1 уходит и учебный проект (папка $DATA_DIR) вместе с вашими правками учебных карт: они не вернутся."
   else
@@ -546,7 +600,7 @@ uninstall() {
   done
   [ -z "$with_data" ] || rm -rf -- "$DATA_DIR" || die "папка учебного проекта $DATA_DIR не удалилась (причина — выше): удалите её сами и повторите make uninstall."
   # shellcheck disable=SC2086
-  rm -f .env $SESSION_FILES
+  rm -f .env "$MOUNTS" $SESSION_FILES
   [ -z "$kept" ] || echo "Образы оставлены — их берут другие контейнеры:$kept"
   echo "Установка удалена. Папка осталась: удалить её — rm -r \"$PWD\", поставить приложение заново — make up в ней."
 }
@@ -591,7 +645,10 @@ case "${1:-}" in
   migrate) migrate "${2:-}" "${3:-}" "${4:-}" ;;
   is-local) is_local ;;
   files) files ;;
-  config) env_file=${2:-.env}; compose --profile '*' config --format json ;;
+  config) env_file=${2:-.env}; mounts=${3:-$MOUNTS}; compose --profile '*' config --format json ;;
   sample-env) sample_env ;;
-  *) echo "usage: scripts/local.sh up|down|password|update|rebuild|uninstall [1] [1]|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env" >&2; exit 2 ;;
+  empty-mounts) empty_mounts ;;
+  # Опись утилиты слоя — из контейнера бэкенда: в образе distroless нет cat, а docker cp его не требует.
+  manifest) [ -n "${2:-}" ] || die "manifest <файл>"; installed; compose cp backend:/opt/layer-tools/manifest.json "$2" >/dev/null 2>&1 ;;
+  *) echo "usage: scripts/local.sh up|down|password|update|rebuild|uninstall [1] [1]|ps|logs [SVC]|restart SVC|recreate SVC|migrate SVC CMD|is-local|files|config|sample-env|empty-mounts|manifest FILE" >&2; exit 2 ;;
 esac

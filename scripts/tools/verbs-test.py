@@ -230,9 +230,12 @@ def install(base, name, port, clone=False):
         git(src, "commit", "-q", "-m", "начало")
         git(base, "clone", "-q", src, root)
     # Порт — подставного API, имя проекта — своё: команда установки на этой машине не дойдёт до чужого
-    # стека, даже если подставной docker не сработает.
+    # стека, даже если подставной docker не сработает. Папка проектов — своя и на месте: без неё make up
+    # откажет до docker compose up.
     sample = subprocess.run(["bash", local, "sample-env"], check=True, stdout=subprocess.PIPE).stdout.decode("utf-8")
-    swap = {"LOCAL_PORT": "%d" % port, "PROJECT_NAME": PROJECT}
+    projects = os.path.join(base, name + ".projects")
+    os.makedirs(projects, exist_ok=True)
+    swap = {"LOCAL_PORT": "%d" % port, "PROJECT_NAME": PROJECT, "LOCAL_PROJECTS_DIR": projects}
     sample = "".join("%s=%s\n" % (line.split("=", 1)[0], swap[line.split("=", 1)[0]])
                      if line.split("=", 1)[0] in swap else line + "\n" for line in sample.splitlines())
     fd = os.open(os.path.join(root, ".env"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -372,6 +375,10 @@ def test_update(base, port):
     ups = [c["args"] for c in calls(base) if "up" in c["args"]]
     check(len(ups) == 1 and "--remove-orphans" in ups[0] and "--wait" in ups[0] and "compose.local.yml" in ups[0],
           "после git pull — не один docker compose up стека: %r" % ups)
+    # Установка с одной папкой проектов вид не меняет: список стратегий не появляется, модель — папкой целиком.
+    check("compose.local.folder.yml" in ups[0] and "projects.local.yml" not in ups[0]
+          and not os.path.exists(os.path.join(root, "projects.local.yml")),
+          "make update сменил вид установки с папкой проектов: %r" % ups[0])
     # app-data — не папка: make up отказывает до docker compose up.
     os.rmdir(data)
     with open(data, "w", encoding="utf-8") as f:
@@ -517,7 +524,10 @@ def test_rebuild(base, port, stub):
           "вход человека и Origin запросов: %r" % log)
     check(not os.path.exists(os.path.join(root, SESSION)), "файл входа агента прежней базы остался")
     check(all(PASSWORD not in " ".join(c["args"]) for c in calls(base)), "пароль — в аргументах docker")
-    n += 8
+    check(not os.path.exists(os.path.join(root, "projects.local.yml")) and
+          all("compose.local.folder.yml" in c["args"] for c in calls(base) if "up" in c["args"]),
+          "make rebuild сменил вид установки с папкой проектов")
+    n += 9
 
     # Оборванная сборка: копия прежней базы есть, новая не отмечена — make rebuild сначала возвращает копию.
     state(base, {DB: {"id": 7, "mark": ""}, OLD: {"id": 1, "mark": "seed-admin"}})

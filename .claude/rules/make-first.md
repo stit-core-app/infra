@@ -22,6 +22,7 @@ paths:
 | | `password` | новый пароль учётной записи (человек, в терминале): логин тот же, все входы закрываются; на сервере — и первая учётная запись, с рабочей станции — через `ssh -t` |
 | | `update` / `rebuild` / `uninstall` | новая версия установки: `git pull` и `make up` / база заново из файлов стратегий (человек, в терминале), сбой возвращает прежнюю / удалить установку (человек, в терминале): контейнеры, тома, `.env`; образы — только с `IMAGES=1`, учебный проект (`app-data`) — с `APP_DATA=1` |
 | | `agent-login` / `api M= P= BODY=` / `agent-logout` | вход агента в API установки или, из хаба, сервера по HTTPS (человек, в терминале) / запрос агента этим входом / закрыть вход агента |
+| | `strategies [DIRS=]` / `strategy-add DIR=` / `strategy-remove DIR=` / `strategy-connect DIR= ORG= NAME= DESC=` | подключить стратегии (скилл `connect-strategies`): что подключено или поиск форков в папках, список до подключения / форк в список монтирования установки и из него / подключить проект входом агента |
 | LOOP | `validate` / `doctor` / `check` | compose syntax+tpl+.env / live preflight / `validate`+`doctor`+`plan-check`+`project-check` |
 | SHIP | `ship MSG="…"` / `deploy` / `render` | commit+check+push+(main)ssh-deploy / server-side / envsubst для `.tpl` |
 | OPS | `ps` / `logs SVC=` / `restart SVC=` / `recreate SVC=` / `build SVC=` | статус / логи / рестарт / пересоздать (подхват нового значения `.env` или тега) / сборка образа сервиса (на VPS) |

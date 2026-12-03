@@ -10,8 +10,9 @@
 #   rebuild-plan, rebuild-connect
 #            make rebuild (scripts/local.sh): что подключится в новой базе и само подключение. Проекты —
 #            JSON [{org, name, strategy}] на stdin, у rebuild-connect — после двух строк: логин и пароль.
-#            Вход — человека, без метки агента, и после подключения закрывается. Папки форка нет —
-#            проект пропускается: подключать нечего
+#            Вход — человека, без метки агента, и после подключения закрывается. Папки форка нет или он
+#            не в списке подключённых стратегий установки (projects.local.yml) — проект пропускается:
+#            приложение его не видит
 #
 # Вывод api: тело ответа — в stdout как есть; ошибка — строка ERR в stderr. Коды: 0 — ответ 2xx;
 # 1 — ответ с ошибкой или приложение не отвечает; 2 — не та команда или установка; 3 — нужен вход
@@ -43,6 +44,8 @@ ENV_FILE = os.path.join(ROOT, ".env")
 ENV_LOCAL = os.path.join(ROOT, ".env.local")
 SESSION = os.path.join(ROOT, ".agent-session")
 LOCK = SESSION + ".lock"
+# Список подключённых стратегий установки: его пишет scripts/strategies.py, читают обе команды.
+MOUNTS = os.path.join(ROOT, "projects.local.yml")
 COOKIES = ("access_token", "refresh_token")
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 AUTH_TIMEOUT = 30
@@ -120,6 +123,32 @@ class Install:
         self.projects = ""
         self.email = local.get("APP_LOGIN", "")
         self.down = "сервер не отвечает на %s: состояние — make status." % self.origin
+
+
+# Подключённые стратегии — пути source из списка монтирования, у каждой source и target одни: None — списка нет,
+# установка видит папку проектов целиком (compose.local.folder.yml).
+def read_mounts(path=MOUNTS):
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return None
+    found = {"source": [], "target": []}
+    for line in text.splitlines():
+        m = re.fullmatch(r"\s*(source|target):\s*(\".*\")\s*", line)
+        if not m:
+            continue
+        try:
+            value = json.loads(m.group(2))
+        except ValueError:
+            value = None
+        if not isinstance(value, str) or not value.startswith("/") or re.search(r'["\\$\x00-\x1f\x7f]', value):
+            raise Stop(2, "projects.local.yml не той формы (%s): его ведут make strategy-add и make strategy-remove."
+                          % m.group(1))
+        found[m.group(1)].append(os.path.normpath(value))
+    if found["source"] != found["target"]:
+        raise Stop(2, "projects.local.yml не той формы: у каждой стратегии source и target — один путь.")
+    return found["source"]
 
 
 def request(inst, method, path, body=None, cookie=None, timeout=API_TIMEOUT):
@@ -243,15 +272,19 @@ def logout_request(inst, session):
                    timeout=AUTH_TIMEOUT)
 
 
-# Файл входа в папке проектов читали бы бэкенд и агент, который работает в ней.
+# Файл входа в папке, которую видит бэкенд, читали бы бэкенд и агент, который работает в ней: у установки с
+# подключёнными стратегиями — в любой из них, с одной папкой проектов — в ней.
 def check_place(inst):
     if not inst.projects:
         return
     root = os.path.realpath(ROOT)
-    projects = os.path.realpath(inst.projects).rstrip("/")
-    if root == projects or root.startswith(projects + "/"):
-        raise Stop(2, "папка установки лежит в папке проектов (%s): её читают бэкенд и агент, файлу входа там не "
-                      "место. Нужна папка установки вне неё: make down, перенос папки, make up." % inst.projects)
+    forks = read_mounts()
+    for seen in forks if forks is not None else [inst.projects]:
+        real = os.path.realpath(seen).rstrip("/")
+        if root == real or root.startswith(real + "/"):
+            raise Stop(2, "папка установки лежит в папке, которую видит приложение (%s): её читают бэкенд и агент, "
+                          "файлу входа там не место. Нужна папка установки вне неё: make down, перенос папки, make up."
+                          % seen)
 
 
 def ask_email(default):
@@ -402,15 +435,25 @@ def read_projects(text):
     return [{k: p[k] for k in keys} for p in items]
 
 
+# Почему проект не подключится в новой базе: папки нет или приложение её не видит; пусто — подключится.
+def unseen(p, forks):
+    if not os.path.isdir(p["strategy"]):
+        return "папки нет"
+    if forks is not None and os.path.normpath(p["strategy"]) not in forks:
+        return "форк не в списке подключённых стратегий (make strategy-add)"
+    return ""
+
+
 def rebuild_plan(inst):
     projects = read_projects(sys.stdin.read())
     if not projects:
         print("Подключённых проектов в базе нет: новая база будет без них.")
         return 0
+    forks = read_mounts()
     print("Проекты подключатся снова, их карты загрузятся из файлов:")
     for p in projects:
-        gone = "" if os.path.isdir(p["strategy"]) else " — папки нет, проект не подключится"
-        print("  %s (%s): %s%s" % (p["name"], p["org"], p["strategy"], gone))
+        why = unseen(p, forks)
+        print("  %s (%s): %s%s" % (p["name"], p["org"], p["strategy"], " — %s, проект не подключится" % why if why else ""))
     return 0
 
 
@@ -447,11 +490,13 @@ def rebuild_connect(inst):
             status, _, data = request(inst, "POST", path, body=raw, cookie="access_token=" + session["access_token"])
         return status, data
 
+    forks = read_mounts()
     enter()
     try:
         for p in projects:
-            if not os.path.isdir(p["strategy"]):
-                print("  %s: папки нет (%s) — не подключён" % (p["org"], p["strategy"]))
+            why = unseen(p, forks)
+            if why:
+                print("  %s: %s (%s) — не подключён" % (p["org"], why, p["strategy"]))
                 continue
             status, data = call("/api/projects", p)
             if status != 200:

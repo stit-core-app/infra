@@ -3,7 +3,10 @@
 # тексту (серверную модель держат остальные проверки make validate). Зовут make validate — на
 # образцовом .env (scripts/local.sh sample-env) — и make doctor — на .env установки.
 #
-#   validate-local.sh <env-файл>
+#   validate-local.sh <env-файл> [<список стратегий>]
+#
+# Список стратегий — projects.local.yml установки или образец make validate: с ним модель — стратегии
+# по одной, без него — папка проектов целиком (compose.local.folder.yml), как выбирает scripts/local.sh.
 #
 # Проблемы — по строке в stdout. Код: 0 — всё верно, 1 — есть проблемы, 3 — проверить нечем
 # (причина — в stdout). Значений .env не печатает: итог модели идёт в python только через трубу.
@@ -15,9 +18,12 @@
 #     docker: переменные шелла, которые меняют модель, снимает его compose();
 #   - состав: семь сервисов, у каждого включён профиль; разовая учётная запись сама не поднимается;
 #   - наружу открыт один порт — у входа, на 127.0.0.1; host-сетей, привилегий и docker-сокета нет;
-#     файлы компьютера — только конфиги репо на чтение, а бэкенду ещё и папка проектов — не
-#     домашняя, на запись и по тому же пути — и папка данных приложения app-data папки установки —
-#     на запись, по пути APP_DATA_DIR, не внутри папки проектов;
+#     файлы компьютера — только конфиги репо на чтение, а бэкенду ещё и папки проектов и папка
+#     данных приложения app-data папки установки — на запись, по пути APP_DATA_DIR, не внутри папки
+#     проектов. Папка проектов целиком — не домашняя, на запись и по тому же пути. Стратегии по
+#     одной — каждая на запись и по тому же пути, внутри PROJECTS_DIR, не домашняя и не вложена в
+#     другую или в папку установки; без стратегий PROJECTS_DIR пуст: папки, которой нет, бэкенд не
+#     переживёт на старте;
 #   - имя проекта — из scripts/local.sh, по нему названы контейнеры, сети и тома, и все они свои;
 #   - образы приложения — из ghcr.io с тегом версии, у бэкенда, миграций и учётной записи он один;
 #   - бэкенд работает от LOCAL_UID и LOCAL_GID из .env — файлы карт, которые он пишет, получают
@@ -32,7 +38,10 @@
 set -o pipefail
 cd "$(dirname "$0")/../.."
 
-env_file=${1:?usage: validate-local.sh <env-файл>}
+env_file=${1:?usage: validate-local.sh <env-файл> [<список стратегий>]}
+mounts=${2:-projects.local.yml}
+MODE=folder
+[ ! -f "$mounts" ] || MODE=forks
 command -v docker >/dev/null || { echo "docker не установлен"; exit 3; }
 command -v python3 >/dev/null || { echo "python3 не установлен"; exit 3; }
 command -v make >/dev/null || { echo "make не установлен"; exit 3; }
@@ -151,12 +160,22 @@ for name, p in ports:
 if len(ports) != 1 or not re.fullmatch(r"\d+", port):
     bad.append("порт приложения должен быть один — у traefik, с адресом 127.0.0.1")
 
-# Доступ к компьютеру.
-projects = str(environment("backend").get("PROJECTS_DIR") or "")
+# Доступ к компьютеру. Вид установки (MODE): folder — папка проектов целиком, forks — стратегии по одной.
+mode = os.environ["MODE"]
+raw_projects = environment("backend").get("PROJECTS_DIR")
+projects = str(raw_projects or "")
 # «/» в конце пути из .env — тот же путь: compose снимает её только у target.
 projects = os.path.normpath(projects) if projects.startswith("/") else ""
+home = os.path.realpath(os.path.expanduser("~"))
 mounted = []
+forks = []
 app_mounts = []
+
+
+def within(path, parent):
+    return path.startswith(parent.rstrip("/") + "/")
+
+
 for name, svc in sorted(services.items()):
     for key in ("privileged", "cap_add", "devices", "device_cgroup_rules", "volumes_from", "configs", "secrets", "build"):
         if svc.get(key):
@@ -170,14 +189,19 @@ for name, svc in sorted(services.items()):
         if vol.get("type") == "volume":
             continue
         source, target = str(vol.get("source", "")), str(vol.get("target", ""))
-        if vol.get("type") == "bind" and name == "backend" and os.path.normpath(source) == projects:
-            mounted.append((os.path.normpath(target), bool(vol.get("read_only"))))
-            if (vol.get("bind") or {}).get("create_host_path") is not False:
-                bad.append("backend: папку проектов Docker создаст сам, от root — нужно create_host_path: false")
-        elif vol.get("type") == "bind" and name == "backend" and os.path.realpath(source) == repo + "/app-data":
+        own = vol.get("type") == "bind" and name == "backend"
+        if own and os.path.realpath(source) == repo + "/app-data":
             app_mounts.append((os.path.normpath(target), bool(vol.get("read_only"))))
             if (vol.get("bind") or {}).get("create_host_path") is not False:
                 bad.append("backend: папку данных приложения Docker создаст сам, от root — нужно create_host_path: false")
+        elif own and mode == "folder" and os.path.normpath(source) == projects:
+            mounted.append((os.path.normpath(target), bool(vol.get("read_only"))))
+            if (vol.get("bind") or {}).get("create_host_path") is not False:
+                bad.append("backend: папку проектов Docker создаст сам, от root — нужно create_host_path: false")
+        elif own and mode == "forks" and source.startswith("/") and not os.path.realpath(source).startswith(repo + "/configs/"):
+            forks.append((os.path.normpath(source), os.path.normpath(target), bool(vol.get("read_only"))))
+            if (vol.get("bind") or {}).get("create_host_path") is not False:
+                bad.append(f"backend: стратегию {source} Docker создаст сам, от root — нужно create_host_path: false")
         elif vol.get("type") != "bind" or not os.path.realpath(source).startswith(repo + "/configs/"):
             bad.append(f"{name}: монтирует с компьютера не конфиги репо ({target})")
         elif not vol.get("read_only"):
@@ -192,11 +216,31 @@ if not app_data or app_mounts != [(app_data, False)]:
 elif projects and ((app_data + "/").startswith(projects.rstrip("/") + "/") or (projects + "/").startswith(app_data.rstrip("/") + "/")):
     bad.append("backend: APP_DATA_DIR и папка проектов вложены друг в друга")
 
-# Папка проектов: то же правило на первом запуске держит use_projects_dir (scripts/local.sh).
-if not projects or mounted != [(projects, False)]:
-    bad.append("backend: папка проектов должна монтироваться один раз, на запись и по тому же пути")
-elif (os.path.realpath(os.path.expanduser("~")) + "/").startswith(os.path.realpath(projects).rstrip("/") + "/"):
-    bad.append("папка проектов — вся домашняя папка или папка над ней: в ней ключи и пароли")
+# Папка проектов целиком: то же правило перед подъёмом держит check_projects (scripts/local.sh).
+if mode == "folder":
+    if not projects or mounted != [(projects, False)]:
+        bad.append("backend: папка проектов должна монтироваться один раз, на запись и по тому же пути")
+    elif (home + "/").startswith(os.path.realpath(projects).rstrip("/") + "/"):
+        bad.append("папка проектов — вся домашняя папка или папка над ней: в ней ключи и пароли")
+# Стратегии по одной: то же правило при записи списка держит scripts/strategies.py.
+elif not forks:
+    if raw_projects not in ("", None):
+        bad.append("backend: подключённых стратегий нет, а PROJECTS_DIR задан — папки нет в контейнере, бэкенд не стартует")
+elif not projects or projects == "/":
+    bad.append("backend: PROJECTS_DIR — общая папка стратегий, полный путь и не корень")
+else:
+    for source, target, read_only in forks:
+        if source != target or read_only:
+            bad.append(f"backend: стратегия {source} — нужна по тому же пути и на запись")
+        elif not within(source, projects):
+            bad.append(f"backend: стратегия {source} — вне PROJECTS_DIR: бэкенд её не подключит")
+        elif (home + "/").startswith(os.path.realpath(source).rstrip("/") + "/"):
+            bad.append(f"backend: стратегия {source} — домашняя папка или папка над ней")
+        elif source == repo or within(repo, source) or within(source, repo):
+            bad.append(f"backend: стратегия {source} и папка установки вложены друг в друга: бэкенд увидел бы файл входа агента")
+        for other, _, _ in forks:
+            if within(source, other):
+                bad.append(f"backend: стратегия {source} вложена в стратегию {other}")
 
 # Образы приложения. Версию остальных образов держит проверка image pins.
 tags = set()
@@ -447,9 +491,9 @@ PROFILES=$(sed -n 's/^COMPOSE_PROFILES=//p' "$env_file" | tail -n 1 | tr -d "\"'
 OWNER=$(for key in LOCAL_UID LOCAL_GID; do
   sed -n "s/^$key=//p" "$env_file" | tail -n 1 | tr -d "\"'"
 done | paste -sd: -)
-export PROJECT PROFILES OWNER
+export PROJECT PROFILES OWNER MODE
 exec 4>&1
-err=$({ bash scripts/local.sh config "$env_file" | check >&4; } 2>&1)
+err=$({ bash scripts/local.sh config "$env_file" "$mounts" | check >&4; } 2>&1)
 rc=$?
 exec 4>&-
 
