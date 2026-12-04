@@ -99,6 +99,6 @@ services:
 
   frontend:
     <<: *local
-    image: ghcr.io/stit-core-app/frontend:v0.1.3
+    image: ghcr.io/stit-core-app/frontend:v0.1.4
     container_name: ${PROJECT_NAME}-frontend
     labels: !reset {}
