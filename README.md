@@ -46,7 +46,7 @@ make up
 
 **Публичные образы из GHCR.** Локальная установка ничего не собирает: готовые образы `linux/amd64` скачиваются без
 авторизации из GitHub Container Registry по тегам, закреплённым в [`compose.local.yml`](compose.local.yml)
-(`ghcr.io/stit-core-app/frontend:v0.1.6`, `ghcr.io/stit-core-app/backend:v0.1.1` и `backend-migrate:v0.1.1`).
+(`ghcr.io/stit-core-app/frontend:v0.1.7`, `ghcr.io/stit-core-app/backend:v0.1.2` и `backend-migrate:v0.1.2`).
 
 **Если установку ведёт агент (`Claude Code, Codex, Antigravity`):**
 1. Агент без интерактивного терминала запускает `make up` — создаются `.env`, пустой `projects.local.yml` и стартует стек.
