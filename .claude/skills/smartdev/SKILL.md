@@ -1,6 +1,6 @@
 ---
 name: smartdev
-description: Ведущий cockpit проектной инфры (<org>/infra — хаб проекта с программами сквозных задач и выкаткой). За один проход собирает состояние (make status), поднимает контекст (активный план, инициализирован ли проект, есть ли соседний <org>/strategy) и сам переключает в нужный режим — init-project / triage / plan / add-service / dr-restore / bootstrap-vps или задача в соседнем репо, — ведя RED→GREEN по дефолту. Запускай в начале сессии, после /clear, когда непонятно, с чего начать или в каком репо живёт задача, когда спрашивают о состоянии репо или стека, и когда «вроде сломалось».
+description: Ведущий cockpit проектной инфры (<org>/infra — хаб проекта с программами сквозных задач и выкаткой). За один проход собирает состояние (make status), поднимает контекст (активный план, инициализирован ли проект, есть ли соседний <org>/strategy) и сам переключает в нужный режим — init-project / triage / plan / add-service / dr-restore / bootstrap-vps / upgrade или задача в соседнем репо, — ведя RED→GREEN по дефолту. Запускай в начале сессии, после /clear, когда непонятно, с чего начать или в каком репо живёт задача, когда спрашивают о состоянии репо или стека, и когда «вроде сломалось».
 ---
 
 # Skill: smartdev
@@ -27,17 +27,18 @@ make status
 Секции детерминированы — на них держится чейнинг:
 - `== Critical ==` — `ATTENTION:`-строки git/deploy-drift (upstream behind) или `none`. Это
   pure-local (`status.sh`): docker тут не дёргается.
-- `== Server ==` — серверный смок VPS (host-витали load/RAM/swap/disk/OOM + здоровье
+- `== Server ==` — серверный смоук VPS (host-витали load/RAM/swap/disk/OOM + здоровье
   контейнеров unhealthy/exited/restart-loop + edge: журнал доступа, его разбор CrowdSec, allowlist и
   баны ботов + кабинет `-- frontend --`: liveness, `/` через edge с CSP образа, `/api` отвечает бэкенд и пускает
   `Origin` кабинета + сайт: liveness, `/` по среде, `robots.txt`, `sitemap.xml`). Собирает таргет `make status`
-  через смок (`smoke-run.sh` на VPS / `ssh.sh smoke` с workstation). Свои `ATTENTION:`-строки — чейнить
+  через смоук (`smoke-run.sh` на VPS / `ssh.sh smoke` с workstation). Свои `ATTENTION:`-строки — чейнить
   как Critical (→ triage); что значит каждая — `docs/reference/runbook.md`. `SKIP` — нет `.env.local`
   (connection не задан) или VPS недоступен; это норма, не падение.
 - `== Plan ==` — активные планы (статус, прогресс, следующий шаг) и число пунктов бэклога, или `none`.
+- `== Template ==` — версия обвязки шаблона (`.template/version`) и наличие новых локально известных тегов.
 - `== Branch ==` / `== Working tree ==` / `== Compose ==` / `== Recent commits ==` — фон.
 
-Смок VPS — на входе сессии. Дальше точечно: `make ps` / `make logs SVC=<svc>` /
+Смоук VPS — на входе сессии. Дальше точечно: `make ps` / `make logs SVC=<svc>` /
 `bash scripts/tools/ssh.sh exec '…'` (exec-канон и `.env.local` — rules `make-first`/`env-local`).
 `make doctor` без `.env` локально → SKIP, норма.
 
@@ -53,9 +54,9 @@ make status
   Origin ещё template ИЛИ нет `stack.md` со `status: stable` → проект не инициализирован (см. чейн).
 - **Продуктовый контекст** живёт в соседнем `<org>/strategy` (резолв пути —
   `docs/reference/ecosystem.md`, дефолт `../strategy`). Глянь, есть ли он и что в
-  `docs/projects/<slug>/{vision,surface}.md` — это scope для инфры. Соседа нет → не падай, отметь
+  `docs/projects/<slug>/{vision,surface}.md` — это границы продукта для инфры. Соседа нет → не падай, отметь
   next-step «склонируй `<org>/strategy` рядом».
-- Автопамять в проекте отключена (`CLAUDE.md § Auto-memory`) — весь переживающий
+- Автопамять в проекте отключена (`CLAUDE.md § Память и Forward-only`) — весь переживающий
   сессию контекст в репо: планы, state-файлы скиллов, docs.
 
 ## 3. Чейнить
@@ -69,11 +70,12 @@ make status
 | Багфикс / «сломалось» / «не поднимается» / трейс | → skill `triage` (не `plan`) |
 | Проект не инициализирован (origin ещё template ИЛИ нет stable `docs/project/stack.md`) | → skill `init-project` (первым делом) |
 | `== Plan ==` активный `in-progress` | продолжи со следующего открытого шага («Где мы сейчас»), назови его срок и что увидит человек; горизонт и масштаб — из первой строки «Где мы сейчас», нет её — назови умолчание «2–3 часа, до трёх шагов за раз» и не спрашивай |
-| Задача целиком про один сиблинг: фича бэка / фронта / сайта / бота, задача мобильному приложению, правка дизайна продукта | → работа в `../<repo>` его обвязкой — сессией корня проекта или её фоновым агентом (`CLAUDE.md § Оркестрация`); выкатка тега — вернись сюда, шаги handoff-блока релиза (`docs/reference/ecosystem.md`): `make bump`, у кабинета и сайта — ещё `make accept SVC=frontend` / `SVC=site`; блок бэкенда для потребителей API — фазы в `frontend/` и `mobile/` до выкатки ломающей правки (у mobile и strategy выкатки отсюда нет) |
+| Задача целиком про один соседний репо: фича бэка / фронта / сайта / бота, задача мобильному приложению, правка дизайна продукта | → работа в `../<repo>` его обвязкой — сессией корня проекта или её фоновым агентом (`CLAUDE.md § Оркестрация`); выкатка тега — вернись сюда, шаги handoff-блока релиза (`docs/reference/ecosystem.md`): `make bump`, у кабинета и сайта — ещё `make accept SVC=frontend` / `SVC=site`; блок бэкенда для потребителей API — фазы в `frontend/` и `mobile/` до выкатки ломающей правки (у mobile и strategy выкатки отсюда нет) |
 | Задача сквозная (несколько репо) | → skill `plan`: фаза на репо → фазы в соседних репо (сессия корня или её фоновые агенты) → выкатка здесь |
 | Задача = новый сервис в стек | → skill `add-service` |
 | Задача = restore / потеря данных / host crashed | → skill `dr-restore` |
 | Задача = новый VPS / клиент / первый запуск | → skill `bootstrap-vps` |
+| Задача = подтянуть обновления шаблона / тег шаблона новее версии форка | → skill `upgrade` |
 | Задача содержательная (не truly-atomic: топология, env-контракт, security-sensitive, несколько файлов) | → skill `plan` (planning-first) |
 | Задача truly-atomic (опечатка, один очевидный файл, одна `${VAR}`) | делай сразу, RED→GREEN |
 | Задачи нет, working tree чистый, план none | спроси юзера: какую задачу решаем |
@@ -83,13 +85,13 @@ Security-sensitive (план + явный OK до правки): `.env.example`-
 `configs/traefik/traefik.yml`; правка → рестарт Traefik = downtime),
 `containers/backup/` + `compose/backup.yml` (риск потери restore-points).
 
-## 4. Дефолтная петля — RED→GREEN
+## 4. Дефолтная петля — RED→GREEN и самопроверка
 
 Любая правка compose/configs/scripts:
 
-1. Правишь.
-2. `make validate` (синтаксис/tpl/.env-coverage) — зелёный.
-3. `make doctor`, если задело live-поверхность (.env/rendered configs) — зелёный или осознанный WARN.
+1. Не экономь на внутреннем размышлении (`thinking`): перед правкой конфигов, запуском команд и делегированием субагентам прокрути систему целиком (альтернативы, гонки, скрытые зависимости и граничные режимы), сверь допущения сквозь все слои (`../strategy` ↔ контракт сервиса ↔ `.env.example` ↔ `compose/*.yml` и `configs/*.tpl`) и удаляй заменённые конфиги и хвосты тем же коммитом.
+2. `make validate` и полный `make check` — зелёные (включая `mem_limit`, пины образов, умолчания edge и симлинки `.agents/`).
+3. Если затронут живой рантайм — проверь после выкатки граничные режимы (холодный старт, рестарт, расписания `crond`), приёмку `make accept SVC=site|frontend` и чистоту `make logs SVC=<svc>` без тихих `WARN`, `ERROR` и ретраев; временные файлы, пробные контейнеры и `git worktree` убери за собой.
 4. Коммит (Conventional Commits). Деплой — `make ship MSG="..."` (см. ниже), только когда юзер этого хочет.
 
 ## Deploy-флоу (канон)
@@ -125,16 +127,15 @@ make ship MSG="feat(foo): bar"
    (кроме заданий `configs/crowdsec/*.sh` и `ai-bots.sources`) → restart их и ожидание healthy.
 8. При профиле `site` — allowlist ботов: недостающие и не обновлявшиеся шесть дней списки.
 
-### Hot-fix прямо на VPS
+### Запрет ручных правок на VPS
 
-При инциденте допустимо, но строго временно: `/opt/<p>-infra/` — рабочая копия
-git-репо. Следующий `make ship`/`make deploy` сделает `git pull --ff-only` и
-**затрёт правки**. Hot-fix = обязательный backport в git в тот же день. Если
-оператор упомянул правку на хосте — флажь `⚠ on-server drift, нужен backport`
-(в `triage`). Исключение — gitignored (`.env`, rendered-конфиги) правятся на VPS легально.
+Ручные SSH-хотфиксы отслеживаемых файлов в `/opt/<project>-infra/` (`compose/*.yml`, `configs/*.tpl`,
+`scripts/`) **запрещены**: любое изменение конфигурации фиксируется в Git и выкатывается через
+`make ship`. На сервере вручную редактируется только `.env` (вне Git). Если обнаружен ручной дрейф на
+хосте (`on-server drift`) — немедленно передавай в `triage`: перенести нужное в Git, вычистить
+рабочую копию на VPS и восстановить чистый `git pull --ff-only`.
 
-Debug на VPS: `bash scripts/tools/ssh.sh exec 'make deploy'` (пошаговый stdout вместо
-`--wait`-таймаутов `make ship`).
+Пошаговый вывод серверного деплоя для диагностики: `bash scripts/tools/ssh.sh exec 'make deploy'`.
 
 ## Что cockpit не делает
 
@@ -146,7 +147,7 @@ Debug на VPS: `bash scripts/tools/ssh.sh exec 'make deploy'` (пошаговы
 ## Anti-patterns
 
 - Дамп всего `make status` в чат: сводка — только то, что влияет на выбор режима, дальше — действие.
-- Пере-смок VPS (`make status` / `ssh.sh smoke`) на каждый микро-вопрос: смок — на входе сессии, дальше точечно `make ps`/`make logs`.
+- Повторный смоук VPS (`make status` / `ssh.sh smoke`) на каждый микро-вопрос: смоук — на входе сессии, дальше точечно `make ps`/`make logs`.
 - Длинный briefing и остановка «жду команды» вместо чейна.
 - Прыжок в `add-service` минуя оценку — если задача = один Edit, делай Edit (RED→GREEN).
 - Багфикс через `plan`: баг → `triage`.

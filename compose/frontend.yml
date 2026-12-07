@@ -3,6 +3,7 @@ services:
     image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/frontend:${FRONTEND_TAG}
     container_name: frontend
     restart: unless-stopped
+    mem_limit: 128m
     # Кабинет — React SPA <org>/frontend за логином на app.${DOMAIN}; контракт образа —
     # docs/reference/deployment.md в <org>/frontend. Opt-in: COMPOSE_PROFILES=frontend, первый тег
     # ставит `make bump SVC=frontend TAG=<tag>`; API кабинета — бэкенд (профиль backend).

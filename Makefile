@@ -1,4 +1,4 @@
-.PHONY: help up down password update rebuild uninstall agent-login api agent-logout strategies strategy-add strategy-remove strategy-connect validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources
+.PHONY: help up down password update rebuild uninstall agent-login api agent-logout strategies strategy-add strategy-remove strategy-connect validate doctor check ship deploy render server-only env-form ps logs restart recreate build bump migrate backup allowlist accept restore-pg status search new-env setup plan-check project-check bots-sources template-update
 
 SHELL := /usr/bin/env bash
 
@@ -96,7 +96,7 @@ strategy-connect: ## подключить проект входом агента
 	else $(STRATEGIES) connect "$$STRATEGY_DIR" "$$STRATEGY_ORG" "$$STRATEGY_NAME"; fi
 
 ##@ LOOP
-validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + yamllint + .tpl + .env coverage + умолчания edge + адрес кабинета + скрипты стека + команда агента + вербы установки (FORMAT=detailed)
+validate: ## Compose syntax + модель и правила локальной установки + закреплённые образы + mem_limit + yamllint + .tpl + .env coverage + frontmatter/.agents + умолчания edge + адрес кабинета + скрипты стека + команда агента + вербы установки (FORMAT=detailed)
 	@bash scripts/tools/validate.sh $(if $(filter detailed,$(FORMAT)),--format=detailed)
 
 doctor: ## Live fail-fast preflight: compose/render/dns/env (A= --full)
@@ -264,9 +264,9 @@ allowlist: ## allowlist ботов в CrowdSec: сети вендоров по a
 	else bash scripts/tools/ssh.sh exec make allowlist; fi
 
 # Приёмка после деплоя — машиной. Сайт — по контракту сайта (infra-handoff.md в <org>/site), в
-# профиле среды (прод или не-прод за замком): смок edge и сайта, адрес, записи Host, методы,
+# профиле среды (прод или не-прод за замком): смоук edge и сайта, адрес, записи Host, методы,
 # заголовки, лимит формы, UA-проба по ai-bots.sources, журнал, отказ WAF. Кабинет — по контракту
-# его образа и канону хаба: запуск без привилегий, смок кабинета, адрес, заголовки, один origin с
+# его образа и канону хаба: запуск без привилегий, смоук кабинета, адрес, заголовки, один origin с
 # API. .env не читает: адреса и среду берёт у запущенных контейнеров.
 accept: ## приёмка сервиса после деплоя (на VPS; с workstation — через ssh): make accept SVC=site|frontend
 	@if [ -z "$(SVC)" ]; then echo "usage: make accept SVC=site|frontend"; exit 2; fi
@@ -280,16 +280,16 @@ restore-pg: ## restore postgres из restic: make restore-pg SNAPSHOT=latest
 
 ##@ INTEL
 # Оркестратор cockpit-сводки: локальный status.sh (git/планы/fragments, pure-local)
-# + секция == Server == (серверный смок). Server по тому же .env-sentinel, что OPS:
+# + секция == Server == (серверный смоук). Server по тому же .env-sentinel, что OPS:
 # есть .env (на VPS) → smoke-run.sh локально; нет → ssh.sh smoke на VPS (недоступен
 # → SKIP). status.sh docker/SSH не трогает — композит здесь. Финальный OK печатает таргет.
-status: ## Сводка состояния репо + серверный смок для smartdev (A= "--full")
+status: ## Сводка состояния репо + серверный смоук для smartdev (A= "--full")
 	@bash scripts/tools/status.sh $(A)
 	@printf '\n== Server ==\n'
 	@if [ -n "$(LOCAL)" ]; then echo "  SKIP (локальная установка: её состояние — make ps и make doctor)"; \
 	elif [ -f .env ]; then bash scripts/tools/smoke-run.sh; \
 	elif [ -f .env.local ]; then bash scripts/tools/ssh.sh smoke 2>/dev/null || echo "  SKIP (VPS недоступен — проверь .env.local / сеть)"; \
-	else echo "  SKIP (нет .env.local — connection не задан, серверный смок пропущен)"; fi
+	else echo "  SKIP (нет .env.local — connection не задан, серверный смоук пропущен)"; fi
 	@echo; echo "OK"
 
 search: ## Поиск по compose/configs/scripts/docs: make search Q=pattern [P=path]
@@ -301,15 +301,18 @@ new-env: ## Bootstrap .env на чистом VPS (interactive; либо PROJECT_
 	@bash scripts/new-env.sh
 
 ##@ SETUP
-setup: ## git-хуки (commit-msg, pre-commit) + dev-deps (PyYAML для frontmatter-проверки)
+setup: ## git-хуки (commit-msg, pre-commit, pre-push) + dev-deps (PyYAML для frontmatter-проверки)
 	bash scripts/setup.sh
 
 ##@ META
 plan-check: ## Формат планов .claude/plans/ (A=<файл> — один файл, A=--summary — сводка)
 	@bash scripts/tools/validate-plan.sh $(A)
 
-project-check: ## Валидатор инфра-слоя docs/project/ (stack + service-doc'и; A=<path> override)
+project-check: ## Валидатор инфра-слоя docs/project/ (stack + паспорта сервисов; A=<path> override)
 	@bash scripts/tools/validate-project-doc.sh $(A)
 
 bots-sources: ## Источники allowlist ботов: печать реестра соседа <org>/site → configs/crowdsec/ai-bots.sources (SITE_REPO_PATH=)
 	@bash scripts/tools/bots-sources.sh
+
+template-update: ## Обновление обвязки форка из шаблона (.template/paths): make template-update [TO=vX.Y.Z] [FROM=<sha>] [PATHS='<пути>|-'] [A=--status|--remote]
+	@bash scripts/tools/template-update.sh $(A) $(if $(TO),TO=$(TO)) $(if $(FROM),FROM=$(FROM)) $(if $(PATHS),PATHS="$(PATHS)")

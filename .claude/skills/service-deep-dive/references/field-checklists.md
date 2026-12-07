@@ -1,4 +1,4 @@
-# Чек-листы секций service-doc
+# Чек-листы секций паспорта сервиса
 
 `docs/project/services/<name>.md` несёт 5 обязательных H2: Hosting /
 Identity / Secrets / Route / Generates. По разделу на каждую секция:
@@ -18,7 +18,7 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 **Что фиксируем**:
 
 - `hosting`: `here` (контейнер в этом репо — и у кода в своём репо: бэкенд, кабинет, сайт, бот) / `external`
-  (чужой хостинг: SaaS, соседний проект — service-doc НЕ заводим).
+  (чужой хостинг: SaaS, соседний проект — паспорт сервиса НЕ заводим).
 - Какой `COMPOSE_PROFILES`-профиль активирует этот сервис:
   - `backend` → `backend`,
   - `datastore` postgres → `postgres`,
@@ -55,7 +55,7 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - ✅ «Сервис `here`, профиль `backend`, образ `git.stit.tech/<org>/backend:v1.2.0`».
 - ✅ «Сервис `here`, профиль `frontend`, образ `git.stit.tech/<org>/frontend:v1.2.0` — кабинет на `app.${DOMAIN}`».
 - ✅ «Сервис `here`, профиль `site`, образ `git.stit.tech/<org>/site:v1.2.0` — сайт на корне».
-- ❌ «Сервис `external` с service-doc» (это рассинхрон, такого быть не должно).
+- ❌ «Сервис `external` с паспортом сервиса» (это рассинхрон, такого быть не должно).
 - ❌ «Кабинет или бэкенд — `external`, раз код в своём репо» — их образ выкатывает хаб: `here`.
 - ❌ «Дублирован полный набор `COMPOSE_PROFILES=postgres,storage,backend`».
 
@@ -74,7 +74,7 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - Образ: `<registry>/<image>:<tag>` **pinned** (semver / sha-prefix /
   date-tag — не `:latest`). У образа сервис-репо тег живёт в `.env`
   (`<SVC>_TAG`, выкатка `make bump`), в compose — `${<SVC>_TAG}`.
-- `container_name` (обычно `<name>`, иногда суффикс).
+- `container_name` (обычно `<name>`, иногда суффикс) и явный `mem_limit` (согласованный с лимитами рантайма и бюджетом VPS с `zram` `zstd`).
 - `healthcheck`: команда или path. Для postgres — `pg_isready`; для бэкенда на golibinfra — сам бинарь
   `["CMD", "/app", "healthcheck"]` (образ distroless, без shell и `wget`; `/health` — liveness, `/ready` — с
   пробами); для кабинета — HEALTHCHECK образа (`/healthz` по контракту), compose задаёт только частоту; для сайта —
@@ -231,7 +231,7 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - Секция переменных сервиса в `.env.example` — keep (если секреты).
 - traefik labels или dynamic route (если public).
 - Для образа сервис-репо — cross-repo next-step: форк `<org>/<repo>`, его `/release`, здесь первый тег
-  `make bump SVC=<name> TAG=…`. Строки `hosting: external` service-doc не имеют — их next-step несёт
+  `make bump SVC=<name> TAG=…`. Строки `hosting: external` паспорта сервиса не имеют — их next-step несёт
   `stack § Generates`.
 
 **Опции опрашиваются как** — обычно Other (имена переменных/файлов —
@@ -244,7 +244,7 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 - Дублировать полный `COMPOSE_PROFILES` — здесь только `+=` для **этого**
   сервиса.
 - Описывать always-on сервисы (traefik/crowdsec/...) — они
-  фундамент шаблона, не из service-doc.
+  фундамент шаблона, не из паспорта сервиса.
 
 **Тест-критерий**:
 
@@ -277,7 +277,7 @@ Identity / Secrets / Route / Generates. По разделу на каждую с
 | `:latest` тег | Identity | «образ pinned (semver/sha) — или `:latest`?» |
 | Public без middleware | Route | «`crowdsec@file` есть?» |
 | Inline-значение секрета в compose | Secrets | «только `${VAR}` из `.env`?» |
-| service-doc для `external` | frontmatter + Hosting | «`hosting: external` → файл вообще должен быть?» (нет → каскад) |
+| паспорт сервиса для `external` | frontmatter + Hosting | «`hosting: external` → файл вообще должен быть?» (нет → каскад) |
 | Пустой `Generates` | Generates | «что родит de-template?» |
 | Сабдомен не в `stack § Domains` | Route | «допилить stack — или это уже в нём?» |
 | Дублирован `COMPOSE_PROFILES` | Hosting / Generates | «только профиль этого сервиса — да?» |

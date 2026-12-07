@@ -19,7 +19,7 @@ here, образ из registry. external — чужой хостинг (SaaS, с
 ## Identity
 <Что это: образ сервис-репо (`${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<name>:${<NAME>_TAG}`,
 тег — в `.env`, выкатка `make bump`) или движок с закреплённой версией (postgres 17 / minio).
-container_name, healthcheck (path/команда), сети (proxy / backend-net). Бэкенд: порт 8080, healthcheck —
+container_name, mem_limit (согласованный с внутренним потолком памяти рантайма), healthcheck (path/команда), сети (proxy / backend-net). Бэкенд: порт 8080, healthcheck —
 `/app healthcheck` (образ distroless), init-контейнер миграций `<name>-migrate`, `proxy` + `backend-net`. Кабинет:
 порт 8080, проба — HEALTHCHECK образа (`/healthz`), корень только для чтения и без привилегий, только `proxy`.
 Сайт: порт 3000, healthcheck `/healthz` (контейнер и сервис Traefik), только `proxy`.>

@@ -31,10 +31,10 @@ docs/project/
 | `service` | `services/<name>.md` | один **hosted** сервис: хостинг, идентичность, секреты, роут |
 
 `stack § Service map` — авторитетный перечень всех частей продукта на стороне инфры. Сервис с
-`hosting: here` крутится контейнером в ЭТОМ репо и получает свой `services/<name>.md` — и тогда, когда
+`hosting: here` крутится контейнером в этом репо и получает свой паспорт `services/<name>.md` — и тогда, когда
 его код живёт в своём репо: бэкенд, кабинет и сайт — `here`, их образы выкатывает хаб. Внешние
 части (сервис на чужом хостинге — SaaS, соседний проект) перечислены в карте как контекст —
-**без** service-doc; `de-template` печатает по ним cross-repo next-steps.
+**без** паспорта сервиса; `de-template` печатает по ним следующие шаги для соседних репо и оператора.
 
 ## Frontmatter
 
@@ -87,14 +87,14 @@ status: draft
 `<org>/frontend` — рода `app`. Одна поверхность — один форк и одна строка карты: следующая поверхность — свой
 сервис, его заводит `/add-service` по образцу `compose/site.yml` или `compose/frontend.yml`. Always-on edge
 (`traefik`/`crowdsec`; заглушка `landing` — пока корень не занят сайтом) — фиксированный фундамент шаблона, не
-описывается service-doc'ами. `stack § Generates` несёт только cross-cutting: traefik dynamic routes, `DOMAIN`, ACME
+описывается паспортами сервисов. `stack § Generates` несёт только cross-cutting: traefik dynamic routes, `DOMAIN`, ACME
 next-step (`ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
 
 ## Cross-repo: продуктовый контекст
 
 Продуктовый слой (vision / surface / capability) живёт в `<org>/strategy`
 (`business-strategy-template` — репо бизнес-стратегии; продукт в `docs/projects/<slug>/`),
-склонированном **рядом** с `<org>/infra` (sibling-checkout). Скиллы читают его при старте,
+склонированном **рядом** с `<org>/infra` соседней рабочей копией. Скиллы читают его при старте,
 чтобы привязать инфру к продукту:
 
 - `stack-deep-dive` читает `<org>/strategy/.../surface.md` — какие поверхности public (нужны сабдомены) и род
@@ -106,7 +106,7 @@ next-step (`ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
 
 ## Workflow
 
-1. `/init-project` читает продуктовый контекст из `<org>/strategy` (vision + surfaces) как scope.
+1. `/init-project` читает продуктовый контекст из `<org>/strategy` (vision + surfaces) как границы продукта.
 2. `cp docs/project/_templates/stack.md docs/project/stack.md` → `/stack-deep-dive` — волны вопросов
    до заполненной `Service map` + cross-cutting + Environments, до `status: stable`.
 3. Per hosted-сервис из карты (`hosting: here`): `cp docs/project/_templates/service.md
@@ -124,7 +124,7 @@ next-step (`ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
 ## Anti-patterns
 
 - ❌ Заводить `services/<name>.md` для сервиса на чужом хостинге (`hosting: external`) — он
-  только в `stack § Service map`. service-doc — для **hosted** контейнеров этого VPS.
+  только в `stack § Service map`. Паспорт сервиса — для **hosted** контейнеров этого VPS.
 - ❌ Ставить `hosting: external` сервису из своего репо (бэкенд, кабинет, сайт, бот): его образ выкатывает хаб —
   это `here`.
 - ❌ Дублировать `COMPOSE_PROFILES` явным списком в `stack.md` — профили выводит `de-template` из
@@ -133,5 +133,5 @@ next-step (`ACME_EMAIL`/`ACME_CASERVER` в `.env` на VPS).
   читается cross-repo.
 - ❌ Оставлять `Generates` пустым — движку `de-template` не из чего разворачивать.
 - ❌ Промоутить `status: stable` руками без зелёного валидатора.
-- ❌ Описывать always-on edge (traefik/crowdsec/landing) service-doc'ом — это фиксированный фундамент шаблона.
+- ❌ Описывать always-on edge (traefik/crowdsec/landing) паспортом сервиса — это фиксированный фундамент шаблона.
   Сайт на корне — не фундамент: строка карты `hosting: here` и `services/site.md`.

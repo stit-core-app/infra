@@ -181,6 +181,41 @@ else
   rec "image pins" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"
 fi
 
+# 2b. Лимиты памяти: у каждого сервиса в compose задан явный mem_limit (ресурсная дисциплина).
+mem_bad=()
+while IFS= read -r line; do
+  [ -n "$line" ] && mem_bad+=("$line")
+done < <(awk '
+  FNR == 1 { insvc = 0; si = -1; svc = "" }
+  /^[ \t]*(#|$)/ { next }
+  {
+    match($0, /^[ \t]*/); i = RLENGTH
+    if (i == 0) { insvc = ($0 ~ /^services:/); si = -1; svc = ""; next }
+    if (!insvc) next
+    if (si < 0) si = i
+    if (i == si) {
+      svc = $0; sub(/^[ \t]+/, "", svc); sub(/[ \t]*:.*$/, "", svc); gsub(/["\047]/, "", svc)
+      if (!(svc in file)) file[svc] = FILENAME; next
+    }
+    if (i > si && $1 == "mem_limit:") {
+      line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t]+#.*$/, "", line); sub(/[ \t]+$/, "", line)
+      n = split(line, tok)
+      val = (n == 2 ? tok[2] : ""); gsub(/["\047]/, "", val)
+      if (val ~ /^[1-9][0-9]*([bkmgBKMG][bB]?)?$/) has_mem[svc] = 1
+    }
+  }
+  END {
+    for (svc in file) {
+      if (!(svc in has_mem)) print file[svc] ": сервис " svc " — не задан mem_limit"
+    }
+  }' docker-compose.yml compose/*.yml compose.local.yml | sort)
+if [ ${#mem_bad[@]} -eq 0 ]; then
+  rec "mem_limit" PASS "" "OK — у каждого сервиса задан явный mem_limit"
+else
+  detail=$(printf '%s\n' "${mem_bad[@]}")
+  rec "mem_limit" FAIL "$(printf '%s' "$detail" | paste -sd';' - | sed 's/;/; /g')" "$detail"
+fi
+
 # 3. yamllint configs/ compose/
 if ! command -v yamllint >/dev/null; then
   rec "yamllint" SKIP "не установлен" "yamllint не установлен (pip install yamllint)"
@@ -198,6 +233,8 @@ shopt -s globstar nullglob
 tpls=(configs/**/*.tpl)
 if [ ${#tpls[@]} -eq 0 ]; then
   rec ".tpl render" SKIP "нет .tpl" ".tpl-файлов нет"
+elif ! command -v envsubst >/dev/null; then
+  rec ".tpl render" SKIP "envsubst не установлен" "envsubst не установлен (apt install gettext-base)"
 else
   # shellcheck disable=SC1091
   set -a; [ -f .env ] && [ -z "$env_err" ] && . ./.env; set +a
@@ -241,11 +278,48 @@ else
   fi
 fi
 
-# 6. frontmatter YAML (skills + rules) — невалидный ломает Gitea-рендер
-#    (типичный кейс — ': ' в незакавыченном description). Авторитетно — python3+yaml;
-#    нет его — дешёвый awk-fallback ловит тот же класс (guard работает и на голом окружении).
+# 6. frontmatter YAML (skills + rules) и паритет симлинков AGENTS.md / .agents/ — невалидный
+#    frontmatter ломает Gitea-рендер (типичный кейс — ': ' в незакавыченном description).
+#    Авторитетно — python3+yaml; нет его — дешёвый awk-fallback ловит тот же класс.
 fm_files=()
-for f in .claude/skills/*/SKILL.md .claude/rules/*.md; do [ -f "$f" ] && fm_files+=("$f"); done
+for f in .claude/skills/*/SKILL.md .claude/rules/*.md .agents/rules/repo-rules.md; do
+  [ -f "$f" ] && fm_files+=("$f")
+done
+ag_bad=()
+if ! { [ -L AGENTS.md ] && [ "$(readlink AGENTS.md)" = "CLAUDE.md" ] && [ -e AGENTS.md ]; }; then
+  ag_bad+=("AGENTS.md: должен быть рабочим симлинком на CLAUDE.md")
+fi
+for f in .claude/rules/*.md; do
+  [ -f "$f" ] || continue
+  base=$(basename "$f")
+  [ -L ".agents/rules/$base" ] && [ "$(readlink ".agents/rules/$base")" = "../../.claude/rules/$base" ] && [ -e ".agents/rules/$base" ] ||
+    ag_bad+=(".agents/rules/$base: нет рабочего симлинка на ../../.claude/rules/$base")
+done
+for f in .claude/skills/*/SKILL.md; do
+  [ -f "$f" ] || continue
+  skill=$(basename "$(dirname "$f")")
+  [ -L ".agents/skills/$skill" ] && [ "$(readlink ".agents/skills/$skill")" = "../../.claude/skills/$skill" ] && [ -e ".agents/skills/$skill/SKILL.md" ] ||
+    ag_bad+=(".agents/skills/$skill: нет рабочего симлинка на ../../.claude/skills/$skill")
+done
+for item in .agents/rules/*; do
+  [ -e "$item" ] || [ -L "$item" ] || continue
+  base=$(basename "$item")
+  [ "$base" = "repo-rules.md" ] && continue
+  if [ ! -L "$item" ]; then
+    ag_bad+=("$item: в .agents/rules/ кроме repo-rules.md ожидаются только симлинки на ../../.claude/rules/")
+  elif [ ! -e "$item" ] || [ "$(readlink "$item")" != "../../.claude/rules/$base" ]; then
+    ag_bad+=("$item: битый или неверный симлинк -> $(readlink "$item")")
+  fi
+done
+for item in .agents/skills/*; do
+  [ -e "$item" ] || [ -L "$item" ] || continue
+  skill=$(basename "$item")
+  if [ ! -L "$item" ]; then
+    ag_bad+=("$item: в .agents/skills/ ожидается симлинк на ../../.claude/skills/$skill")
+  elif [ ! -e "$item/SKILL.md" ] || [ "$(readlink "$item")" != "../../.claude/skills/$skill" ]; then
+    ag_bad+=("$item: битый или неверный симлинк -> $(readlink "$item")")
+  fi
+done
 if [ ${#fm_files[@]} -eq 0 ]; then
   rec "frontmatter" SKIP "нет skill/rule .md" "файлов нет"
 elif command -v python3 >/dev/null && python3 -c 'import yaml' 2>/dev/null; then
@@ -267,8 +341,11 @@ for f in sys.argv[1:]:
         print(f + ": нет name/description в frontmatter")
 PY
 )
+  if [ ${#ag_bad[@]} -gt 0 ]; then
+    bad="${bad:+$bad$'\n'}$(printf '%s\n' "${ag_bad[@]}")"
+  fi
   if [ -z "$bad" ]; then
-    rec "frontmatter" PASS "${#fm_files[@]}" "OK — все frontmatter валидны"
+    rec "frontmatter" PASS "${#fm_files[@]}" "OK — все frontmatter и симлинки AGENTS.md/.agents/ валидны"
   else
     rec "frontmatter" FAIL "$(printf '%s' "$bad" | paste -sd';' -)" "$bad"
   fi
@@ -283,8 +360,11 @@ else
       if (q!="\"" && q!="'\''" && v ~ /: /) print FILENAME": невалидный YAML — \x27: \x27 в незакавыченном "$0
     }
   ' "${fm_files[@]}")
+  if [ ${#ag_bad[@]} -gt 0 ]; then
+    bad="${bad:+$bad$'\n'}$(printf '%s\n' "${ag_bad[@]}")"
+  fi
   if [ -z "$bad" ]; then
-    rec "frontmatter" SKIP "python3+yaml нет; awk-fallback чист" "поставь PyYAML (make setup) для полной проверки"
+    rec "frontmatter" SKIP "python3+yaml нет; awk-fallback и .agents/ чисты" "поставь PyYAML (make setup) для полной проверки"
   else
     rec "frontmatter" FAIL "$(printf '%s' "$bad" | paste -sd';' -)" "$bad"
   fi

@@ -28,17 +28,71 @@
       - chrony             # NTP
       - unattended-upgrades
       - make               # для `make deploy` / `make backup` на VPS
+      - zram-tools         # стандарт памяти VPS: сжатый swap zram (zstd)
     state: present
 
-- name: Configure swap (2G if missing)
+- name: Configure zram swap (zstd, 100% RAM virtual size, priority 100)
+  ansible.builtin.copy:
+    dest: /etc/default/zramswap
+    content: |
+      ALGO=zstd
+      PERCENT=100
+      PRIORITY=100
+    mode: "0644"
+  register: zram_cfg
+
+- name: Check kernel zram capability
+  ansible.builtin.shell: "[ -d /sys/class/zram-control ] || [ -b /dev/zram0 ] || modprobe -n zram"
+  register: zram_cap
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Load zram kernel module when needed
+  ansible.builtin.command: modprobe zram
+  register: zram_load
+  changed_when: true
+  failed_when: false
+  when:
+    - (zram_cap.rc | default(1)) == 0
+    - not ansible_check_mode
+  args:
+    creates: /sys/class/zram-control
+
+- name: Check active zram compression algorithm
+  ansible.builtin.shell: "grep -q '\\[zstd\\]' /sys/block/zram0/comp_algorithm"
+  register: zram_algo
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  when: (zram_cap.rc | default(1)) == 0
+
+- name: Enable and apply zramswap when zram is supported by kernel
+  ansible.builtin.systemd:
+    name: zramswap
+    enabled: true
+    state: "{{ 'restarted' if (zram_cfg.changed or (zram_algo.rc | default(1)) != 0) else 'started' }}"
+  failed_when: false
+  when: (zram_cap.rc | default(1)) == 0 and (zram_load.rc | default(0)) == 0
+
+- name: Verify active zram swap device
+  ansible.builtin.shell: "swapon --show | grep -q zram"
+  register: zram_active
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Configure fallback disk swap (2G if zram is unavailable in kernel or container)
   ansible.builtin.shell: |
-    if ! swapon --show | grep -q '/swapfile'; then
+    if ! swapon --show | grep -qE 'zram|/swapfile'; then
       fallocate -l 2G /swapfile && chmod 600 /swapfile
       mkswap /swapfile && swapon /swapfile
       grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
     fi
   args:
     creates: /swapfile
+  failed_when: false
+  when: (zram_active.rc | default(1)) != 0 and not ansible_check_mode
 
 - name: Ensure journald.conf.d exists
   ansible.builtin.file:
@@ -65,6 +119,6 @@
     sysctl_set: true
     reload: true
   loop:
-    - { name: vm.swappiness, value: "10" }
+    - { name: vm.swappiness, value: "{{ '100' if (zram_active.rc | default(1)) == 0 else '10' }}" }
     - { name: net.core.somaxconn, value: "1024" }
     - { name: fs.file-max, value: "200000" }

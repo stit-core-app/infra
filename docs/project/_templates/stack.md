@@ -49,7 +49,7 @@ crond, retention. `N/A` если storage-профиль не включён.>
 
 ## Observability
 <Куда идут логи (docker logs; журнал доступа Traefik — `/var/log/traefik/access.log`, его читает CrowdSec).
-Смок `make status` — хост, контейнеры, edge, кабинет (liveness, `/` через edge, API кабинета), сайт (`/healthz`,
+Смоук `make status` — хост, контейнеры, edge, кабинет (liveness, `/` через edge, API кабинета), сайт (`/healthz`,
 `robots.txt`, `sitemap.xml`). Метрики / трейсы — вне
 фундамента шаблона; если проекту нужны, он поднимает свой стек сам. `N/A` если ничего сверх фундамента не решено.>
 

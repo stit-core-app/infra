@@ -1,30 +1,43 @@
 #!/usr/bin/env bash
 # Conventional Commits validator для project-infra-template-compose.
 # Допустимые типы: feat, fix, refactor, docs, test, chore, meta, perf.
-# Subject ≤72 символа, scope опционален.
+# Subject ≤ 72 символов UTF-8 (подсчёт кодовых точек без зависимости от системной локали).
+# Служебные коммиты самого git (Merge, Revert, Reapply, fixup!, squash!) пропускаются.
 
 set -euo pipefail
+export LC_ALL=C
 
 COMMIT_MSG_FILE="$1"
-PATTERN='^(feat|fix|refactor|docs|test|chore|meta|perf)(\([a-z0-9_/-]+\))?(!)?: .{1,72}$'
 HEAD_LINE="$(head -n 1 "$COMMIT_MSG_FILE" | sed 's/[[:space:]]*$//')"
 
 case "$HEAD_LINE" in
-    "Merge "*|"Revert "*) exit 0 ;;
+  "Merge "*|"Revert "*|"Reapply "*|"fixup! "*|"squash! "*) exit 0 ;;
 esac
 
-if ! [[ "$HEAD_LINE" =~ $PATTERN ]]; then
-    cat <<EOF
-ERROR: первая строка коммита должна быть Conventional Commit.
+PATTERN='^(feat|fix|refactor|docs|test|chore|meta|perf)(\([a-z0-9_/-]+\))?(!)?: (.+)$'
+if [[ "$HEAD_LINE" =~ $PATTERN ]]; then
+  SUBJECT=${BASH_REMATCH[4]}
+  # В LC_ALL=C каждый байт — отдельный символ: убираем байты-продолжения UTF-8 (0x80..0xBF),
+  # чтобы точно посчитать длину subject в символах UTF-8 даже в минимальном контейнере без локалей.
+  CHARS=${SUBJECT//[$'\x80'-$'\xbf']/}
+  if [ "${#CHARS}" -ge 1 ] && [ "${#CHARS}" -le 72 ]; then
+    exit 0
+  fi
+  REASON="subject длиннее 72 символов (${#CHARS})"
+else
+  REASON="первая строка не соответствует Conventional Commits"
+fi
 
-Формат: <type>(<scope>)?: <subject>  (subject ≤72)
+cat <<EOF >&2
+ERROR: $REASON.
+
+Формат: <type>(<scope>)?: <subject>  (subject ≤ 72 символов UTF-8)
 Типы:   feat, fix, refactor, docs, test, chore, meta, perf
 Примеры:
-  feat(traefik): add wildcard cert support
-  fix(backend): correct healthcheck path
-  chore(postgres): bump 17.2 → 17.3
+  feat(traefik): добавить поддержку wildcard-сертификата
+  fix(backend): исправить команду healthcheck
+  chore(template): обвязка v0.1.0
 
 Текущая первая строка: $HEAD_LINE
 EOF
-    exit 1
-fi
+exit 1

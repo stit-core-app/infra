@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# pre-push hook для project-infra-template-compose.
+# Запускает канонический гейт make check перед отправкой коммитов в remote.
+# Установка — make setup (симлинк в .git/hooks/).
+
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+zero="0000000000000000000000000000000000000000"
+has_push=0
+have_stdin=0
+
+while read -r _ local_oid _ _; do
+  have_stdin=1
+  if [ -n "${local_oid:-}" ] && [ "$local_oid" != "$zero" ]; then
+    has_push=1
+  fi
+done
+
+if [ "$have_stdin" -eq 1 ] && [ "$has_push" -eq 0 ]; then
+  exit 0
+fi
+
+echo "pre-push: running make check…"
+make check </dev/null

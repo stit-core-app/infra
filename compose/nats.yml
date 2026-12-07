@@ -6,6 +6,7 @@ services:
     image: nats:2.14.10-alpine
     container_name: nats
     restart: unless-stopped
+    mem_limit: 256m
     # Шина событий бэкенда: без JetStream и стримов своих доменов-публикаторов он не
     # стартует. Идёт профилем backend — своих секретов у шины нет. Слушает только
     # backend-net: порт наружу не публикуется, аутентификации нет — в сети только

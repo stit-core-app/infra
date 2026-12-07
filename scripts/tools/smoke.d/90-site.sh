@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # smoke.d/90-site.sh — сервис site (профиль site), контракт сайта: infra-handoff.md в <org>/site.
-# Часть drop-in смока (см. smoke-run.sh): бежит НА хосте, read-only, self exit 0; `ATTENTION:` в
+# Часть drop-in смоука (см. smoke-run.sh): бежит НА хосте, read-only, self exit 0; `ATTENTION:` в
 # колонке 0. Проверяет:
 #   - liveness — /healthz у контейнера;
 #   - через edge — статус и заголовки главной по среде: прод — 200 без X-Robots-Tag, не-прод —
@@ -8,8 +8,8 @@
 #   - содержимое — у контейнера (на не-прод edge без пароля отвечает 401 на всё): robots.txt —
 #     на проде группа * с Allow: / и абсолютный Sitemap, на не-прод Disallow: /; sitemap.xml —
 #     непустой список <loc>, все URL — https и свой домен.
-# Домен и среду смок берёт у запущенного контейнера — SITE_URL, ROBOTS_POLICY и цепочку роутера
-# site (замок — staging@file), — а не из .env: смок .env не читает.
+# Домен и среду смоук берёт у запущенного контейнера — SITE_URL, ROBOTS_POLICY и цепочку роутера
+# site (замок — staging@file), — а не из .env: смоук .env не читает.
 set -o pipefail
 
 echo "-- site --"

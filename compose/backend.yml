@@ -9,6 +9,7 @@ services:
     image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/backend:${BACKEND_TAG}
     container_name: backend
     restart: unless-stopped
+    mem_limit: 512m
     # Opt-in: COMPOSE_PROFILES=backend — с ним идут backend-migrate и nats. Без
     # опубликованного image'а в git.stit.tech/<project>/backend `compose up --wait` упадёт
     # на pull'е, поэтому стартуем только когда image реально доступен.
@@ -110,6 +111,7 @@ services:
     image: ${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/backend-migrate:${BACKEND_TAG}
     container_name: backend-migrate
     restart: "no"
+    mem_limit: 256m
     profiles: [backend]
     command: ["up"]
     environment:

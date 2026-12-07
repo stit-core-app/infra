@@ -25,13 +25,13 @@ model: inherit
 ## Severity
 
 - **critical** — блокеры. Утечка секретов в repo (`.env`, rendered-конфиги, inline-значения в compose), ломаное TLS, отсутствие healthcheck у нового сервиса с `depends_on: service_healthy`-зависимыми, прямой `image: latest`, публичный endpoint без `crowdsec@file` middleware. Без фикса не пускать в main.
-- **important** — серьёзные. Нарушение convention из `.claude/rules/`, новый named volume без backup-coverage (если он не self-rebuilding), новый Postgres без второго `pg_dumpall` блока в `containers/backup/backup-now`, новый `${VAR}` в compose/configs без декларации в `.env.example`.
+- **important** — серьёзные. Нарушение convention из `.claude/rules/`, отсутствие `mem_limit` у сервиса, нарушение паритета симлинков в `.agents/{rules,skills}`, новый named volume без backup-coverage (если он не self-rebuilding), новый Postgres без второго `pg_dumpall` блока в `containers/backup/backup-now`, новый `${VAR}` в compose/configs без декларации в `.env.example`, хвосты устаревших конфигов/планов при замене решения.
 - **nit** — стилистические. Имена volumes/networks, неконсистентный port format ("3000" vs 3000), мелкие комментарии.
 
 ## Что искать (per область)
 
 ### Compose / docker-compose.yml
-- Все сервисы имеют `restart`, `healthcheck`, `container_name`, `networks`?
+- Все сервисы имеют `restart`, `healthcheck` (кроме init-контейнеров), `container_name`, явный `mem_limit`, `networks`?
 - `image:` закреплён версией (не `:latest`)? Образ сервис-репо — `${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<svc>:${<SVC>_TAG}`, тег в `.env`, не литералом?
 - Новый сервис с `ports:` имеет `proxy` сеть рядом с `backend-net` (internal сеть одна не даёт port forwarding)?
 - Новый Postgres → добавлен ещё один `pg_dumpall` блок в `containers/backup/backup-now`?

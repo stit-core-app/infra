@@ -6,7 +6,7 @@
 #
 # Subcommands:
 #   status       — remote `make ps` + status.sh
-#   smoke        — remote `smoke-run.sh` (серверный смок: host-витали + контейнеры)
+#   smoke        — remote `smoke-run.sh` (серверный смоук: host-витали + контейнеры)
 #   deploy       — ssh + git pull + make deploy
 #   restart SVC  — ssh + make restart SVC=<name>
 #   logs SVC     — ssh + tail логов одного сервиса (без follow)

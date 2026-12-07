@@ -1,16 +1,16 @@
 # Runbook
 
-Common failure modes на проектном VPS и что делать. Ordered by likelihood; вход — сигналы смока и приёмки ниже.
+Common failure modes на проектном VPS и что делать. Ordered by likelihood; вход — сигналы смоука и приёмки ниже.
 
 ## `ATTENTION` в `make status`
 
-Серверный смок (`== Server ==`) печатает проблему строкой `ATTENTION:`, smartdev ведёт её в `triage`.
+Серверный смоук (`== Server ==`) печатает проблему строкой `ATTENTION:`, smartdev ведёт её в `triage`.
 
 | блок | `ATTENTION:` | что делать |
 |---|---|---|
 | `-- host --` | `load1 … — хост перегружен`, `RAM available … — память на исходе` | `docker stats --no-stream` — кто ест CPU и память; всплеск запросов виден в журнале доступа (отчёт «бот × статус») |
 | | `disk … at N%` | `docker system df`, `du -sh /var/log/traefik` (копий журнала — до 14); restic-кеш — раздел «Restic backup не идёт» |
-| | `недавний OOM-kill на хосте` | `docker inspect -f '{{.State.OOMKilled}}' <контейнер>` — кого убили; потолок сайта — `mem_limit` в `compose/site.yml` |
+| | `недавний OOM-kill на хосте` | `docker inspect -f '{{.State.OOMKilled}}' <контейнер>` — кого убили; проверь `mem_limit` сервиса в `compose/<svc>.yml`, внутренний потолок рантайма (`postgresql.conf`, `NODE_OPTIONS`) и `swapon --show` (`zram` `zstd` из роли `base`) |
 | `-- containers --` | `unhealthy: …`, `exited: …` | `make logs SVC=<svc>`; сайт — «Сайт не поднимается», кабинет — «Кабинет не поднимается», `backend` — «Backend в restart-loop», `backend-migrate` — «Выкатка бэкенда: миграции и откат», `crowdsec` — «Edge отвечает 429 на всех адресах» |
 | | `restart-loop: …` — перезапуск сейчас или второй за 10 минут | `make logs SVC=<svc>`; `traefik` — «Traefik перезапускается, edge не отвечает» |
 | `-- edge --` | `журнала доступа нет`, `журнал доступа N МиБ`, `запись старше 26 ч` | ротация или запись журнала не идёт — «Журнал доступа Traefik» |
@@ -42,8 +42,8 @@ Common failure modes на проектном VPS и что делать. Ordered
 
 | раздел с ✗ | что делать |
 |---|---|
-| сервис (healthy, плейсхолдер origin, `"lvl":"error"` в логе, страница в `sitemap.xml`) | «Сайт не поднимается или на его адресах не сайт»; ошибки — `make logs SVC=site` |
-| смок edge и сайта | таблица `ATTENTION` выше |
+| сервис (healthy, плейсхолдер origin, `"lvl":"error"` и тихие внутренние `"lvl":"warn"` в логе, страница в `sitemap.xml`) | «Сайт не поднимается или на его адресах не сайт»; ошибки и предупреждения — `make logs SVC=site` |
+| смоук edge и сайта | таблица `ATTENTION` выше |
 | адрес и среда | `http://` → `https://` — редирект entryPoint `web` (static-конфиг); `www` → корень и 403 на `/_image` — роутеры `site-www`, `site-image` в `compose/site.yml`; форму адреса, 404, `robots.txt`, `sitemap.xml`, `/healthz`, `/llms.txt` отдаёт образ — задача репо сайта |
 | записи `Host` | `www` с портом, заглавными или точкой — 301 роутера `site-www` (сервис `noop@internal`); чужой `Host` дошёл до сайта — роутер без `Host` в labels |
 | методы | `POST /` или `TRACE /` — 200: правило роутера `site` — только `GET` и `HEAD` |
@@ -62,8 +62,8 @@ Common failure modes на проектном VPS и что делать. Ordered
 
 | раздел с ✗ | что делать |
 |---|---|
-| сервис и запуск | `read_only`, `tmpfs`, `cap_drop`, `security_opt` — ключи `compose/frontend.yml`; процесс от root — образ не по контракту (задача `<org>/frontend`) |
-| смок кабинета | таблица `ATTENTION` выше |
+| сервис и запуск | `read_only`, `tmpfs`, `cap_drop`, `security_opt`, `mem_limit` — ключи `compose/frontend.yml`; процесс от root или `[error]`/`[warn]` в логе nginx — образ не по контракту (`make logs SVC=frontend`, задача `<org>/frontend`) |
+| смоук кабинета | таблица `ATTENTION` выше |
 | адрес | 404 вместо 200 — роутер `frontend` (`Host` в `compose/frontend.yml`); `POST` или `TRACE` — 200: правило роутера — только `GET` и `HEAD` |
 | заголовки | четыре заголовка edge — `secure-headers@file` в цепочке роутера `frontend`; CSP, сжатие и кеш ассетов — образ |
 | один origin | `/api` — не бэкенд или чужой `Origin` прошёл — роутер `frontend-api` и `HTTP_CORS_ORIGINS` бэкенда (`make validate`, `cabinet origin`) |
@@ -190,7 +190,7 @@ make allowlist                                        # обновить все 
 - **`WARN <бот>: список не принят — редирект на <адрес>`** или **`— редиректов <N>, принимается один`** — источник перенаправляет не на `https://` или цепочкой: список по `http` и список за вторым редиректом в allowlist не попадают. Один редирект по `https` принимается и на другой хост — его назначает сам вендор (у Perplexity список живёт на втором домене); такие списки строка задания называет вместе с хостом: `список взят по редиректу на другой хост: <бот> → <хост>`.
 - **`WARN задание идёт <N> с — дольше своего срока`** (вывод `make allowlist`, `make deploy` и `make bump SVC=site`, `ATTENTION` блока `-- edge --` в `make status`) — замок задания занят дольше его срока, и allowlist не обновляется; запуск завершается с кодом 2. `docker exec crowdsec ps` покажет, что осталось от задания; снимает `make restart SVC=crowdsec` (6–8 секунд отказа 429 клиентам без вердикта в кеше).
 - **`WARN задание прервано (код <N>; срок — 600 с)`** — задание не уложилось в срок и снято вместе со своими процессами; не обновлённые списки доберёт следующий запуск — `make allowlist`.
-- **`WARN сверка прервана (код <N>; срок — 60 с)`** (`ATTENTION` блока `-- edge --`) — сверка для смока не уложилась в срок и ничего не изменила: медленно отвечают `cscli` или сервис `site` (`robots.txt`); повтори `make status`.
+- **`WARN сверка прервана (код <N>; срок — 60 с)`** (`ATTENTION` блока `-- edge --`) — сверка для смоука не уложилась в срок и ничего не изменила: медленно отвечают `cscli` или сервис `site` (`robots.txt`); повтори `make status`.
 - **`уже идёт (<N> с) — пропуск`** — задание уже запущено расписанием, деплоем, бампом сайта или вторым `make allowlist`: не ошибка, код 0.
 - **`в образе нет ssl_client`** — после бампа образа CrowdSec пропал помощник TLS, которым `wget` сверяет сертификат источника: задание отказывает (код 1), allowlist не меняется. Верни образ, в котором помощник есть (в Alpine — пакет `ssl_client`).
 - **`сервис site не отвечает — allowlist не меняется`** — задание читает политику с `http://site:3000/robots.txt`: `make ps`, `make logs SVC=site`.
@@ -249,7 +249,7 @@ BOTS=$(awk 'NR > 1 { print $2 }' configs/crowdsec/ai-bots.sources | paste -sd'|'
 Аварию при такой строке разбирают без этих вербов:
 
 ```bash
-make status                       # смок: хост, контейнеры, edge — .env не читает
+make status                       # смоук: хост, контейнеры, edge — .env не читает
 docker ps                         # состояние контейнеров
 docker logs <сервис> --tail=100   # лог сервиса
 make doctor                       # ключ и номер каждой строки не той формы (первые пять)
@@ -346,7 +346,7 @@ make ship
 
 Backup, который ни разу не тестировался, не работает. Раз в квартал:
 
-1. Поднять throwaway-инстанс postgres локально (или на staging VPS): `docker run --rm -d --name pg-drill -e POSTGRES_PASSWORD=drill postgres:17.9-alpine`.
+1. Поднять throwaway-инстанс postgres локально (или на staging VPS): `docker run --rm -d --memory=512m --name pg-drill -e POSTGRES_PASSWORD=drill postgres:17.9-alpine`.
 2. Снять последний dump из restic в файл:
    ```bash
    docker exec backup restic ls latest                              # имя файла
@@ -354,7 +354,7 @@ Backup, который ни разу не тестировался, не раб�
      | gunzip > /tmp/drill.sql
    ```
 3. Загрузить в throwaway: `docker exec -i pg-drill psql -U postgres < /tmp/drill.sql`.
-4. Sanity-checks: `\dt` показывает таблицы, `SELECT count(*) FROM <main_table>` адекватен.
+4. Контрольная сверка данных и логов: `\dt` показывает таблицы, `SELECT count(*) FROM <main_table>` совпадает с ожидаемым, в `docker logs pg-drill` нет ошибок импорта.
 5. Записать результат + дату в `docs/incidents/YYYY-MM-DD-dr-drill.md` (создать папку если нет).
 6. `docker rm -f pg-drill` + `rm /tmp/drill.sql`.
 
@@ -386,7 +386,7 @@ apt-get update && apt-get install --only-upgrade docker-ce docker-ce-cli contain
 - **`manifest unknown`** — такого тега нет в registry: образ выпускает `/release` сервис-репо;
   сверь тег с его релизом и повтори `make bump SVC=<svc> TAG=<tag>`.
 - **`unauthorized`** — у закрытого registry VPS в нём не залогинен: оператор делает на VPS `docker login
-  <REGISTRY_HOST>` с PAT из Gitea (`docs/getting-started.md`, шаг 3). Публичный GHCR stit-core-app логина не
+  <REGISTRY_HOST>` с PAT из Gitea (скилл `/bootstrap-vps`, шаг 7). Публичный GHCR stit-core-app логина не
   требует: так он отвечает на образ, которого нет или который закрыт, — сверь путь образа и видимость пакета.
 - **Путь образа** — `${REGISTRY_HOST:-git.stit.tech}/${PROJECT_NAME}/<svc>`: `PROJECT_NAME` в `.env`
   должен совпадать с org, куда сервис-репо пушит образ (`docs/reference/ecosystem.md`).

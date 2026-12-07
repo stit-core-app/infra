@@ -13,18 +13,19 @@
   меняется `.claude/plans/`).
 - **Сводка планов:** `make status` → `== Plan ==` (или `make plan-check A=--summary`).
 - **Коммит плана без кода:** `meta(plan): …` — типы коммитов держит хук `commit-msg`
-  (`CLAUDE.md` § Git workflow).
+  (`CLAUDE.md` § Стиль и границы).
 - **Типовые проверки шагов:** `make validate` → OK · `make doctor` → OK (локально без `.env` —
-  SKIP, это норма) · `make check` → зелёный · после `make ship` — `make ps` → healthy · выкатка
-  тега — `make bump SVC=<svc> TAG=<tag>` → `make ps` healthy.
+  SKIP, это норма) · `make check` → зелёный · после `make ship` — `make ps` → healthy, `make logs SVC=<svc>`
+  без тихих `WARN`/`ERROR`/ретраев · выкатка тега — `make bump SVC=<svc> TAG=<tag>` → `make ps` healthy,
+  у сайта и кабинета `make accept SVC=site|frontend` → код 0 · временные стенды, контейнеры и `worktree` убраны.
 - **Показ результата:** `make validate` и дифф — локального стека нет; после разрешённой выкатки —
   `make ps`, у кабинета и сайта ещё `make accept SVC=<svc>`. Сам показ ничего не выкатывает.
 - **Handoff:** оператору VPS — значения новых `${VAR}` в `.env` по `.env.example`, DNS, доступ к
-  registry; сиблингам — через фазы программы. Накопителя handoff нет: недоставленное при закрытии
+  registry; соседним репо — через фазы программы. Накопителя handoff нет: недоставленное при закрытии
   плана — в бэклог или новый план.
 - **Разбор падений:** skill `/triage` — сначала воспроизвести падение (RED).
 - **До плана выясни:**
-  - скоуп и что не входит; какие сервисы, среды (dev / staging / prod) и профили
+  - границы задачи и что не входит; какие сервисы, среды (dev / staging / prod) и профили
     `COMPOSE_PROFILES` затронуты;
   - env и секреты: новые `${VAR}` — в `.env.example` с комментарием, как получить значение; кто и
     когда заполнит `.env` на VPS;
@@ -33,4 +34,4 @@
   - выкатка и простой: рестарт traefik static — это простой; смена environment пересоздаёт
     потребителей; порядок выкатки;
   - откат: откатывает ли down-путь; есть ли restore-point до destructive-шага (backup, restic);
-  - сквозная ли задача: если нужны правки в сиблингах — это программа (`references/program.md`).
+  - сквозная ли задача: если нужны правки в соседних репо — это программа (`references/program.md`).

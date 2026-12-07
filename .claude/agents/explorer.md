@@ -25,7 +25,7 @@ VPS; ему нужен вывод, по которому можно действ
 
 - `Read`, `Glob`, `Grep` — репо.
 - `make search Q=<pattern> [P=<path>]` — поиск по compose/configs/scripts/docs.
-- `make status` — сводка репо + серверный смок; `make ps`, `make logs SVC=<svc>` — состояние стека
+- `make status` — сводка репо + серверный смоук; `make ps`, `make logs SVC=<svc>` — состояние стека
   (с рабочей станции проксируются на VPS через `scripts/tools/ssh.sh`, connection из `.env.local`).
 - `bash scripts/tools/ssh.sh exec '<read-only команда>'` — произвольная команда на VPS одной строкой
   в кавычках (`docker ps`, `docker inspect <c>`, `docker exec backup restic snapshots`).

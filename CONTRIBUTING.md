@@ -1,74 +1,43 @@
-# Вклад в project-infra-template-compose
+# Вклад в `stit-core-app/infra`
 
-Это форкаемый шаблон проектной инфры — docker-compose стек одного VPS на
-клиентский проект. Вклад полезен, когда он делает шаблон чище, безопаснее или
-удобнее для того, кто разворачивает свой VPS, — а не когда он зашивает значения
-конкретного хостинга.
+Этот репозиторий — инфраструктура и хаб единого приложения `stit-core-app` (локальная установка в Docker
+из публичных образов в GHCR и серверный стек на VPS), построенный на шаблоне
+[`project-infra-template-compose`](https://github.com/stit-core/project-infra-template-compose).
 
 ## С чего начать
 
-- Прочитай `CLAUDE.md` (ядро + роутер) и `docs/reference/architecture.md` (как
-  устроен стек: сети, профили, edge).
-- Поднимать ничего не нужно: `make validate` гоняет синтаксис compose, yamllint,
-  `.tpl` и покрытие `.env.example` без живой инфры. Git-хуки — `make setup`.
+- Прочитай [`CLAUDE.md`](CLAUDE.md) (ядро + роутер для людей и ИИ-агентов), [`docs/README.md`](docs/README.md)
+  и [`docs/reference/architecture.md`](docs/reference/architecture.md).
+- Установи git-хуки (`commit-msg`, `pre-commit`, `pre-push`): `make setup`.
+- Живой VPS для проверки правок не нужен: `make check` локально прогоняет синтаксис обеих моделей Compose
+  (серверной и локальной), проверку закреплённых образов и `mem_limit`, `yamllint`, `.tpl`, покрытие
+  `.env.example`, frontmatter/симлинки `.agents/` и изолированные автотесты локальных команд.
 
 ## Принципы
 
-- **Конфиг → код.** Любой сервис декларативен в `compose/*.yml` + `configs/`.
-  Ничего «только на сервере, в репо нет» — это путь к drift'у.
-- **Всё в .env.** Один gitignored-файл на VPS (identity, ACME, image-теги,
-  секреты профилей) — оператор заполняет и ротирует руками. Inline-секретов
-  в compose/`configs/` не бывает — только `${VAR}` с декларацией в `.env.example`.
-- **Никаких реальных секретов в репо.** Токены, пароли, ключи, IP, домены
-  конкретного хостинга в коммит не попадают. Параметры — через `${VAR}` /
-  `.env.example` с пустыми значениями и комментарием как сгенерировать.
-- **Pinned images.** Образы закреплены конкретной версией; `:latest` ловит
-  `make validate`.
-- **Multi-env физически.** Один шаблон, N VPS, у каждого свой `ENV` и свой `.env`.
-- **Хосты — параметры.** Registry образов — `REGISTRY_HOST` в `.env` (дефолт
-  `git.stit.tech`), git-хост выводится из `project_repo_url` inventory. Не вшивай
-  конкретный хост или провайдера туда, где он должен приходить параметром.
-- **Forward-only документация.** Текст описывает текущее состояние, без «было/стало» —
-  история живёт в `git log`.
+- **Конфигурация — только через Git.** Любой сервис, маршрут или системная настройка описываются в
+  `compose/*.yml`, `configs/` и `ansible/`. Никаких ручных хотфиксов по SSH мимо Git.
+- **Секреты вне репозитория.** Боевые секреты и `<SVC>_TAG` живут только в `.env` (`600`, вне Git),
+  токен сессии агента — в `.agent-session` (`600`, вне Git), локальное подключение к VPS — в `.env.local`
+  на рабочей станции оператора. В репозитории лежат только плейсхолдеры `.env.example` и `.env.local.example`.
+- **Закреплённые образы и ресурсная дисциплина.** Плавающие теги и `:latest` запрещены; у каждого
+  контейнера задан явный `mem_limit`, на VPS стандарт памяти — `zram` (`zstd`).
+- **Дотошность и forward-only.** Проверяй живой рантайм, граничные режимы и отсутствие тихих
+  `WARN`/`ERROR` в логах; при замене решения удаляй старые конфиги и закрытые планы тем же коммитом.
+  Тексты описывают только текущее устройство.
 
-## Форк, issue, PR
-
-- **Issue** — для багов и предложений: что наблюдаешь, как воспроизвести, ожидаемое
-  поведение.
-- **PR** — форкни репозиторий, заведи ветку, открой pull request с понятным описанием
-  «зачем». Держи PR сфокусированным; не подмешивай несвязанные правки.
-- Тронул контракт форков (compose-профили, `.env.example`, `ansible/`) — опиши это в PR
-  отдельно: операторам форков понадобится дописать `.env` или перепрогнать ansible.
-
-## Перед PR
+## Перед коммитом и Pull Request
 
 ```bash
-make validate    # compose syntax + yamllint + .tpl + .env coverage
+make check    # validate + doctor + plan-check + project-check
 ```
 
-Зелёный `make validate` — gate пройден. Для форка с живым VPS канонический gate —
-`make check` (validate + doctor + plan-check + project-check), деплой — `make ship`.
-
-- Новый `${VAR}` в compose/configs → добавлен в `.env.example` с комментарием как
-  сгенерировать.
-- Каждый сервис имеет `restart`, `healthcheck`, `container_name`, явный `networks`.
-  Public сервис — в `proxy` сети + traefik labels с `crowdsec@file` middleware.
-- **Conventional Commits** (хук `commit-msg`): `<type>(<scope>)?: <subject>`,
-  subject ≤72. Типы: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `meta`, `perf`.
-  Пример: `feat(postgres): add read-replica service`.
-
-## Что меняется осторожно
-
-Traefik static-конфиг, `compose/backup.yml` / `containers/backup/` — security- и
-data-sensitive. Помечай такие правки отдельным коммитом, чтобы было видно в blame.
-
-## Стиль
-
-Спокойно и по делу, без хайпа. YAML 2-space indent, без табов. Все операции —
-через `make <verb>` (`make help`), не дёргай скрипты за таргетами напрямую.
-Комментарии — только когда WHY неочевидно, не пересказ YAML.
+- Новый `${VAR}` в `compose/` или `configs/**/*.tpl` добавляется в `.env.example` (а для локальной
+  установки — в `render_env` внутри `scripts/local.sh`) тем же коммитом.
+- Все операции вызываются через `make <verb>` (`make help`), YAML — 2 пробела без табов.
+- **Conventional Commits** (хук `commit-msg`): `<type>(<scope>)?: <subject>`, subject ≤ 72 символов UTF-8.
+  Типы: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `meta`, `perf`.
 
 ## Лицензия
 
-Контрибьютя, ты соглашаешься, что вклад выходит под лицензией **Apache-2.0** —
-той же, под которой распространяется репозиторий (см. `LICENSE`).
+Отправляя изменения, вы соглашаетесь, что вклад распространяется под лицензией **Apache-2.0** (см. [`LICENSE`](LICENSE)).

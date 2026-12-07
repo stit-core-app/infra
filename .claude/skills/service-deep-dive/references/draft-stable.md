@@ -11,7 +11,7 @@
 - `kind == "service"`.
 - `name == basename(file)` без `.md`.
 - `subtype` ∈ {`backend`, `frontend`, `datastore`, `infra`}.
-- `hosting` ∈ {`here`, `external`}. **`external` → service-doc не должно
+- `hosting` ∈ {`here`, `external`}. **`external` → паспорта сервиса не должно
   существовать вообще** (только строка в `stack § Service map`); если
   файл есть, это рассинхрон, требует каскада.
 - `status` ∈ {`draft`, `stable`}.
@@ -47,7 +47,7 @@
 
 - В `stack.md § Service map` есть строка с `name == <name>`.
 - Строка в карте: `subtype` и `hosting` равны frontmatter сервиса.
-- Если `hosting: external` — service-doc отсутствует (см. п.1).
+- Если `hosting: external` — паспорт сервиса отсутствует (см. п.1).
 
 Если рассинхрон — отдельный шаг: правка карты ИЛИ правка frontmatter
 сервиса. Скилл предлагает через `AskUserQuestion`, не выбирает сам.

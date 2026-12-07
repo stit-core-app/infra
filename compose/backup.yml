@@ -5,6 +5,7 @@ services:
     container_name: backup
     restart: unless-stopped
     profiles: [storage]
+    mem_limit: 512m
     # Self-contained: alpine + restic + pg_dumpall + busybox crond. Никакой
     # host-orchestration: cron внутри контейнера дёргает /usr/local/bin/backup-now
     # ежедневно. One-shot smoke-test: `docker exec backup /usr/local/bin/backup-now`

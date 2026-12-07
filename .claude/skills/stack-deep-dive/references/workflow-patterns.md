@@ -15,7 +15,7 @@ C по секциям. B — реже, для разбора сырья (опи�
    **продуктовый контекст cross-repo** из `<org>/strategy` (`docs/projects/
    <slug>/surface.md` — кандидаты public-поверхностей; резолв пути —
    `docs/reference/ecosystem.md`, дефолт `../strategy`). `Service map` авторится
-   здесь; по surfaces только сверяемся, не падаем если sibling-репо нет.
+   здесь; по surfaces только сверяемся, не падаем если соседней рабочей копии нет.
 2. `cp docs/project/_templates/stack.md docs/project/stack.md` через
    Read+Write. Заполнить frontmatter (id=project.stack / kind=stack /
    name=stack / status=draft).
@@ -68,7 +68,7 @@ oбa под `*.acme.dev`, public только backend и minio Console»).
    `Service map` авторишь здесь из материала + surfaces.
 2. Разнести материал по 8 секциям. Фильтр — секции `Что НЕ` из
    `field-checklists.md`:
-   - не относить к stack описание конкретного сервиса (это service-doc);
+   - не относить к stack описание конкретного сервиса (это паспорт сервиса);
    - не относить always-on фундамент (traefik «есть» — не stack-факт;
      stack — какой middleware на нём);
    - не выдумывать секции, которых в материале нет.
@@ -128,7 +128,7 @@ oбa под `*.acme.dev`, public только backend и minio Console»).
    - пустые обязательные поля (placeholder `<...>`);
    - подозрения по anti-patterns (Backup без retention; public-сабдомен
      без middleware где-то в проекте; Networks без явного имени);
-   - расхождения с картой/service-doc'ами.
+   - расхождения с картой и паспортами сервисов.
 5. Раунд `AskUserQuestion` (до 4 вопросов) — точечно по найденному:
    - дыры — заполняем через Other;
    - anti-pattern-подозрения — опции «да, anti-pattern» / «нет, вот
@@ -177,5 +177,5 @@ oбa под `*.acme.dev`, public только backend и minio Console»).
 - Не упоминать «дефолтные» значения как опции (они подсказка в Other).
 - Не задавать больше 4 вопросов в одном `AskUserQuestion`.
 - Не закрывать сессию без чек-листа `draft-stable.md`.
-- Не править service-doc'и из stack-сессии — это open-question для
+- Не править паспорта сервисов из stack-сессии — это open-question для
   оператора (он зайдёт в `/service-deep-dive`).

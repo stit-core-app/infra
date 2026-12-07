@@ -1,31 +1,37 @@
-# Документация
+# Документация `stit-core-app/infra`
 
-Роутер по docs. Три аудитории + design source-of-truth.
+Карта документации инфраструктурного репозитория и хаба `stit-core-app`. Пошаговая инструкция локальной
+установки из GHCR (`make up`), подключения форков стратегий (`connect-strategies`), входа внешнего
+ИИ-агента (`make agent-login`) и выкатки на VPS находится в корневом [`README.md`](../README.md),
+оперативный роутер для агентов (`Claude Code, Codex, Antigravity`) — в [`CLAUDE.md`](../CLAUDE.md)
+(`AGENTS.md`).
 
-## Потребителю шаблона
-- [getting-started.md](getting-started.md) — путь от форка до работающего проектного VPS:
-  доступ к registry → bootstrap нового VPS → первый деплой → активация профилей →
-  `/init-project` → своя инфра. **[META]** — удаляется при де-темплейтизации.
+## Проектный источник истины по инфре (`docs/project/`)
 
-## Контрибьютору шаблона
-- [contributing.md](contributing.md) — как устроена `.claude`-система (rules/skills/agents/
-  settings), что enforce'ится, как вмешаться, troubleshooting. **[META]**.
+- [`project/README.md`](project/README.md) — устройство проектного слоя инфры и шаблоны артефактов.
+- [`project/stack.md`](project/stack.md) — карта сервисов `stit-core-app` (`backend`, `db`, `frontend`),
+  две среды (`ENV=local` на компьютере пользователя и серверный VPS), домены, сети, безопасность и
+  политика хранения данных.
+- [`project/services/`](project/services/) — паспорта сервисов `backend.md`, `db.md`, `frontend.md`.
 
-## Reference (переезжает в проект)
-- [reference/architecture.md](reference/architecture.md) — слои, сети, профили, поток секретов,
-  deploy-флоу, что НЕ в шаблоне.
-- [reference/ecosystem.md](reference/ecosystem.md) — канон экосистемы: карта репо, операционный флоу —
-  порядок проекта от корня до кода, резолв сиблингов, кто что читает из `<org>/strategy`, контракт
-  сервис-репо ↔ хаб.
-- [reference/project-root.md](reference/project-root.md) — корень проекта `~/git/<org>/` из шаблона
-  корня `harness-template`: что в нём и в его git, как сессия корня видит репо, как завести корень и
-  форки, как приходят обновления из шаблонов; образцы `.claude/settings.json` и `.gitignore`.
-- [reference/runbook.md](reference/runbook.md) — failure modes на проектном VPS, recovery, DR-drill.
+Продуктовый и архитектурный контекст приложения читается только на чтение из соседней рабочей копии
+`../strategy/docs/projects/app/`.
 
-## Infra design source-of-truth
-- `docs/project/` — инфра-артефакты (`stack.md` с картой сервисов + `services/<name>.md`), вход
-  для `/init-project` и `/de-template`. Контракт — `docs/project/README.md`.
-- Продуктовый контекст (vision / surfaces) — в соседнем `<org>/strategy` (форк `business-strategy-template`),
-  читается cross-repo; конвенция размещения — `docs/reference/ecosystem.md`.
+## Справочник и каноны (`docs/reference/`)
 
-Точка входа агента в репо — `CLAUDE.md` (ядро + роутер). Дневной флоу — skill `/smartdev`.
+- [`reference/architecture.md`](reference/architecture.md) — слои Docker Compose, сети, тома, поток
+  секретов, флоу деплоя на VPS, смоук и опциональный multi-host split.
+- [`reference/ecosystem.md`](reference/ecosystem.md) — канон экосистемы `stit-core`: карта репо,
+  операционный флоу от корня до кода, инженерная дотошность и гигиена, поиск соседних репо, чтение из
+  `<org>/strategy`, контракт сервис-репо ↔ хаб и разбор блока `INFRA HANDOFF`.
+- [`reference/project-root.md`](reference/project-root.md) — канон корня проекта `~/git/<org>/` из
+  `harness-template`: структура, работа сессии корня во вложенных папках, синк с шаблонами, образцы
+  `.claude/settings.json` и `.gitignore`.
+- [`reference/runbook.md`](reference/runbook.md) — диагностика сигналов смоука и приёмки на VPS, откат
+  миграций, контроль чистоты логов и аварийное восстановление из `restic`.
+
+## Агентная обвязка
+
+- [`contributing.md`](contributing.md) — устройство `.claude/` и `.agents/`, детерминированные гейты
+  `make check` и перенос обновлений из шаблона `project-infra-template-compose` (`make template-update`,
+  скилл `/upgrade`).

@@ -1,0 +1,1 @@
+../../.claude/rules/secrets-and-env.md

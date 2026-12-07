@@ -6,6 +6,7 @@ services:
     image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
     container_name: minio
     restart: unless-stopped
+    mem_limit: 512m
     # Opt-in: COMPOSE_PROFILES=storage. Креды оператор заполняет в .env
     # (см. .env.example § profile storage).
     #
@@ -61,6 +62,7 @@ services:
     image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
     container_name: minio-init
     restart: "no"
+    mem_limit: 128m
     profiles: [storage]
     # Идемпотентный bootstrap: создаёт bucket'ы и service-account'ы по
     # значениям из .env. Безопасно прогонять на каждом deploy.

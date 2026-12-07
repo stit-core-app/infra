@@ -1,56 +1,55 @@
 ---
 name: env-local
-description: Формат и правила ./.env.local — локальный gitignored файл рабочей станции с connection к VPS (SSH_HOST/PORT/USER/PROJECT_NAME или HOST=) и токенами, которые юзер кидает в чат. Host берётся отсюда, не хардкодится. Доступ к значению — через tools (grep в bash), не цитированием в чат. Грузится при работе с .env.local или scripts/tools/ssh.sh.
+description: "Формат и правила ./.env.local — локальный файл рабочей станции оператора с параметрами SSH к VPS, адресом сервера для входа агента (APP_URL), путями к соседним репо (<NAME>_REPO_PATH) и операторскими токенами. Чтение и правка файла агентом запрещены в settings.json; доступ к значениям — только внутри скриптов без вывода секретов в чат."
 paths:
   - ".env.local"
   - ".env.local.example"
   - "scripts/tools/ssh.sh"
 ---
 
-# Workstation creds — .env.local
+# Локальные параметры оператора — `.env.local`
 
-`./.env.local` живёт **на рабочей станции оператора** и хранит то, что нужно для ops по VPS из
-этого репо: **connection** к серверу + любые **токены**, которые оператор присылает. Это **не**
-runtime-секреты приложения и **не** серверный `.env`:
+`./.env.local` живёт **на рабочей станции оператора** и хранит адрес подключения к VPS, адрес кабинета
+сервера для входа агента из хаба, локальные переопределения путей к соседним репозиториям и
+операторские токены для CLI-утилит. Это **не** секреты контейнеров и **не** серверный `.env`:
 
-| Файл | Где | Что |
+| Файл | Где лежит | Что хранит |
 |---|---|---|
-| `.env.local` | workstation, gitignored | SSH connection (`SSH_HOST`/`SSH_PORT`/`SSH_USER`/`PROJECT_NAME` или `HOST=user@ip`) + токены оператора |
-| `.env` | **на VPS** и в папке локальной установки (её секреты — `secrets-and-env.md § Локальная установка`) | identity + ACME + секреты профилей — единственный источник секретов стека, см. `secrets-and-env.md` |
+| `.env.local` | рабочая станция (вне Git) | SSH-подключение (`SSH_HOST`/`SSH_PORT`/`SSH_USER`/`PROJECT_NAME` или `HOST=user@ip`), `APP_URL`/`APP_LOGIN`, пути `<NAME>_REPO_PATH`, токены оператора |
+| `.env` | **на VPS** и в папке локальной установки (вне Git) | identity, ACME, теги `<SVC>_TAG` и секреты профилей — единственный источник секретов стека (`secrets-and-env.md`) |
 
-- SSH-**ключ** лежит на машине (`~/.ssh/…`); в файле — только **куда** ходить (host/port/user).
-  **Host берётся из `.env.local`, ничего не хардкодим** в скриптах.
-- Живёт в корне, в `.gitignore` (покрыт `.env.*` + `*.local`). Committed только `.env.local.example`
-  (плейсхолдеры + откуда брать). В авто-backup'ы не уезжает — копию держит оператор.
-- **Формат:** dotenv, `KEY=value` на строку. Парсится `grep`'ом, **не** `source`'ом — без
-  многострочных значений, `$`-подстановок, inline-команд.
+- SSH-ключ хранится в `~/.ssh/…`; в `.env.local` задаётся только адрес сервера, в скриптах хосты не хардкодятся.
+- В Git коммитится только шаблон `.env.local.example`. Рабочий `.env.local` закрыт в `.gitignore`
+  (`.env.*`, `*.local`) и в бэкапы стека не входит — копию держит оператор.
+- **Формат:** `KEY=value` по одному ключу на строку. Парсится точечным `grep`, **не** `source` — без
+  многострочных значений, `$`-подстановок и встроенных команд.
 
-## Поведение: токен из чата → в `.env.local`
+## Кто создаёт и редактирует
 
-Когда оператор присылает токен/креду в чат — агент **записывает её в `.env.local`** (Write/Edit) под
-понятным ключом и **не повторяет значение** в ответе. Подтверждает фактом («записал `<KEY>` в
-`.env.local`»), не цитируя секрет. Это канон этого репо.
+- `Read(**/.env.local)` и `Edit(**/.env.local)` заблокированы в `.claude/settings.json`, чтобы
+  токены оператора никогда не попадали в контекст и лог сессии агента.
+- **Файл создаёт и заполняет сам оператор** (`cp .env.local.example .env.local` и правка в своём
+  редакторе). Агент не читает `.env.local` целиком и не вызывает на нём `Read`/`Write`/`Edit`/`cat`.
+- При необходимости проверить настройку без раскрытия секретов допустима проверка факта наличия ключа
+  (`grep -q '^SSH_HOST=' .env.local`) или извлечение несекретного пути к соседней рабочей копии
+  (`grep '^STRATEGY_REPO_PATH=' .env.local`).
 
-## Security-инвариант
+## Инварианты безопасности
 
-- **Доступ к значению — только через tools.** `scripts/tools/ssh.sh` сам `grep`-ает `KEY=` из
-  `.env.local` и использует значение внутри bash-процесса — в stdout/transcript оно не попадает.
-- ❌ **`Read`/`cat`/echo ради значения креда — необратимая утечка** в transcript: придётся
-  ротировать. Нужен токен — зови tool, не вытаскивай значение в чат.
-- ❌ Эхоить приватный deploy-key, registry-PAT, токены при онбординге/bootstrap (skill
-  `bootstrap-vps`): подтверждай факт, не печатай значение. Pubkey deploy-key — публичный, его
-  регистрируют в Gitea.
-- ❌ Коммитить `.env.local` (gitignore страхует, но `git add -A` цепляет — проверяй `git status`).
-- ❌ Класть сюда долгоживущие runtime-секреты приложения (их место — серверный `.env`) — и не дублировать сюда серверный `.env` целиком.
+- **Доступ к значениям — только внутри скриптов.** `scripts/tools/ssh.sh`, `scripts/agent.py` и
+  вспомогательные утилиты сами читают нужные поля внутри подпроцесса и не печатают секреты в stdout.
+- ❌ Выводить в чат приватный deploy-key, PAT для реестра образов или токены из `.env.local`
+  (публичный `.pub` deploy-key секретом не является — его регистрируют в Gitea).
+- ❌ Коммитить `.env.local` (проверяй `git status` перед `make ship`).
+- ❌ Складывать сюда runtime-секреты сервисов или копию серверного `.env`.
 
 ## Известные ключи
 
-| Ключ | Используется | Примечание |
+| Ключ | Где используется | Назначение |
 |---|---|---|
-| `SSH_HOST` / `SSH_PORT` / `SSH_USER` | `scripts/tools/ssh.sh` (ops-вербы, exec-канал произвольных команд, серверный смок `make status`) | куда ходить; ключ — на машине |
-| `HOST` | `ssh.sh` (override `user@ip`) | разовая сессия на другой хост |
-| `PROJECT_NAME` | `ssh.sh` (`REMOTE_DIR=/opt/<p>-infra`) | имя проекта на VPS |
-| `APP_URL` | `scripts/agent.py` (`make agent-login`, `make api`, `make agent-logout` из хаба) | адрес кабинета сервера `https://app.<домен>`, без пути: агент входит в его `/api` по HTTPS; не секрет |
-| `APP_LOGIN` | `scripts/agent.py` | логин по умолчанию для `make agent-login`; не секрет |
-| `<NAME>_REPO_PATH` (`STRATEGY_`/`BACKEND_`/`FRONTEND_`/`SITE_`/`MOBILE_`/…) | скиллы (init-project/stack-deep-dive/de-template/smartdev) + оркестрация по сиблингам (`CLAUDE.md § Оркестрация`); `SITE_REPO_PATH` — ещё `make bots-sources` и `make doctor` (`scripts/tools/bots-sources.sh`) | путь к sibling-репо `<org>/<name>`; дефолт `../<name>` (резолв — `docs/reference/ecosystem.md`); **не секрет** (путь, читается grep'ом) |
-| `<TOKEN>` | по мере необходимости | токены, присланные оператором (registry/API/…) |
+| `SSH_HOST` / `SSH_PORT` / `SSH_USER` | `scripts/tools/ssh.sh` (ops-команды, `exec`, серверный смоук `make status`) | адрес и пользователь SSH на VPS |
+| `HOST` | `scripts/tools/ssh.sh` | разовое переопределение `user@ip` |
+| `PROJECT_NAME` | `scripts/tools/ssh.sh` | имя проекта (`REMOTE_DIR=/opt/<PROJECT_NAME>-infra`) |
+| `APP_URL` / `APP_LOGIN` | `scripts/agent.py` (`make agent-login`, `make api`, `make agent-logout` из хаба) | адрес кабинета сервера `https://app.<домен>` без пути и логин по умолчанию; не секреты |
+| `<NAME>_REPO_PATH` (`STRATEGY_`, `BACKEND_`, `FRONTEND_`, `SITE_`, `MOBILE_`, …) | скиллы хаба и `scripts/tools/bots-sources.sh` (`SITE_REPO_PATH`) | путь к соседней рабочей копии `<org>/<name>` (по умолчанию `../<name>`, `docs/reference/ecosystem.md`); не секрет |
+| `<TOKEN>` | локальные операторские утилиты | токены оператора (реестр/API), заполняются оператором вручную |

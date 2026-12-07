@@ -93,7 +93,7 @@ Verify connectivity: `ansible -i ansible/inventory.ini project_vps -m ping`.
 ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml --skip-tags onboard
 ```
 
-Roles `base` → `ssh-hardening` → `docker` (skip'аем `stit-onboard` до регистрации deploy-key). По итогам — VPS с Docker engine, ssh-hardened, системные пакеты.
+Roles `base` → `ssh-hardening` → `docker` (skip'аем `stit-onboard` до регистрации deploy-key). По итогам — VPS со сжатым swap **`zram` (`zstd`, `zram-tools`)** (и резервным `/swapfile`, если ядро виртуализации без модуля `zram`), лимитами `journald`, Docker Engine ≥ 25, ssh-hardened и базовыми пакетами.
 
 ### 3. Onboard: deploy-key + clone
 
@@ -163,40 +163,10 @@ make deploy
 
 ### 7. Активация дополнительных профилей (по мере необходимости)
 
-Каждый сервис кроме always-on'а — за `COMPOSE_PROFILES`. Активация — два шага:
-1. Дописать секцию секретов профиля в `.env` на VPS (контракт — `.env.example`;
-   комментарии там объясняют, как сгенерировать каждое значение).
-2. Обновить `COMPOSE_PROFILES` в `.env` и `make ship` — у движков (`postgres`, `storage`); сервис сервис-репо
-   (`backend`, `frontend`, `site`) поднимает его первый тег — `make bump` сразу после профиля (ниже).
-
-Оператор берёт набор переменных профиля из `.env.example`, генерирует случайные
-пароли, где надо (`openssl rand`), дописывает блок `VAR=value` в `.env`.
-
-После дописывания — на VPS:
-```bash
-$EDITOR .env   # COMPOSE_PROFILES=postgres,storage
-make ship
-```
-
-**Storage обязательно с postgres** (backup делает pg_dumpall, без postgres сразу падает — deploy.sh валидирует, ругнётся явно).
-
-**Site** (сайт на корне, `<org>/site`) включается не `make ship`, а тегом: секция `profile site` в `.env`; на не-прод
-среде — ещё замок `STAGING_BASIC_AUTH_USERS` и `make deploy`; затем `site` в `COMPOSE_PROFILES` и сразу
-`make bump SVC=site TAG=<tag>` — он ставит `SITE_TAG`: профиль без тега роняет `make deploy`; затем
-`make accept SVC=site` — код 0. Нужны Docker Engine ≥ 25 (`make doctor`, строка `docker engine`) и запись
-`www.${DOMAIN}`; порядок — `docs/reference/ecosystem.md` («Первый релиз сайта на среде»).
-
-**Backend** (и любой образ сервис-репо) тянется из `REGISTRY_HOST`, поэтому до его профиля VPS
-логинится в закрытый registry: оператор сам выполняет на VPS `docker login <REGISTRY_HOST>` с PAT из Gitea
-(PAT в чат не попадает — rule `env-local`); публичному GHCR stit-core-app логин не нужен. Дальше — секция
-`profile backend` (с профилем `postgres`), затем `backend` в `COMPOSE_PROFILES` и сразу
-`make bump SVC=backend TAG=<tag>` — он ставит `BACKEND_TAG` и гоняет миграции нового тега раньше api. Бэкенд не
-стартует — runbook, «Backend в restart-loop».
-
-**Frontend** (кабинет, `<org>/frontend`) — после бэкенда: его API — `/api` того же адреса. Секция
-`profile frontend` в `.env`, затем `frontend` в `COMPOSE_PROFILES` и сразу `make bump SVC=frontend TAG=<tag>`;
-затем `make accept SVC=frontend` — код 0. Нужны Docker Engine ≥ 25 (`make doctor`, строка `docker engine`) и
-запись `app.${DOMAIN}`; порядок — `docs/reference/ecosystem.md` («Первый релиз кабинета на среде»).
+Все сервисы кроме always-on закрыты `COMPOSE_PROFILES` (`.claude/rules/multi-env.md`):
+1. Оператор переносит секцию секретов профиля из `.env.example` в `.env` на VPS (пароли — `openssl rand`) и добавляет профиль в `COMPOSE_PROFILES`.
+2. **Движки (`postgres`, `storage`)** поднимаются через `make ship` (`storage` на одном хосте требует `postgres` — `backup` запускает `pg_dumpall`).
+3. **Сервисы кода (`backend`, `frontend`, `site`)** при использовании закрытого реестра предварительно требуют `docker login <REGISTRY_HOST>` на VPS с PAT из Gitea (PAT в чат не выводить — `.claude/rules/env-local.md`; публичному GHCR `stit-core-app` при `REGISTRY_HOST=ghcr.io` логин не нужен). После добавления профиля сервис сразу выкатывается первым тегом `make bump SVC=<svc> TAG=<tag>`, а для кабинета и сайта завершается приёмкой `make accept SVC=frontend|site`. Полный чеклист первого релиза (DNS `app.`/`www.`, Docker Engine ≥ 25, замок `STAGING_BASIC_AUTH_USERS` до сайта на не-прод, порядок `backend` → `frontend`) — в `docs/reference/ecosystem.md § Handoff-блок релиза`.
 
 **Restic endpoint** живёт в `RESTIC_REPOSITORY` в `.env`. Оператор выбирает:
 - external managed S3 (recommended для prod): `s3:https://s3.example.com/<p>-<env>-backups`
@@ -217,9 +187,10 @@ make ship MSG="feat(foo): bar"   # add -A + commit + check + push + (на main) 
 
 ### Verify
 
-- `make ps` — always-on сервисы healthy.
+- `make ps` — все активные сервисы `healthy`; на VPS активен `zram` (`zstd`, `swapon --show`).
 - `https://${DOMAIN}/` — заглушка отдаётся через traefik + LE; сайт на корне — `make accept SVC=site` (код 0),
   кабинет — `make accept SVC=frontend` (код 0).
+- `make logs` по поднятым сервисам — без тихих `WARN`, `ERROR` и циклов ретраев.
 - `configs/traefik/traefik.yml` на VPS непустой (render отработал).
 
 ### Backup smoke-test (после активации storage профиля)
@@ -240,9 +211,8 @@ docker exec minio sh -c 'MC_HOST_local="http://$MINIO_ROOT_USER:$MINIO_ROOT_PASS
 - **Не запускай ssh-hardening без проверки** что в `/root/.ssh/authorized_keys` есть твой ключ. Роль `ssh-hardening` обязана это assert'нуть, но дополнительно проверь руками.
 - **Приватный deploy-key** (`/root/.ssh/<project>-deploy`) с VPS не выносим: в чат и в Gitea идёт
   только pubkey, который печатает onboard.
-- **Креды tool-only.** Registry-PAT, токены — не эхо-ить значение в чат
-  (подтверждай факт, не печатай секрет; `.claude/rules/env-local.md`). Connection к VPS для ops-вербов
-  после bootstrap — в `.env.local` (workstation, gitignored), не хардкодь; `ssh.sh` читает его сам.
+- **Никаких ручных правок по SSH мимо Git:** системная настройка VPS идёт только через роли `ansible/`, а стек и конфиги — через Git и `make ship` (вручную на VPS оператор редактирует только `.env`).
+- **Креды только внутри утилит.** Registry-PAT и токены не выводить в чат; локальный `.env.local` заполняет сам оператор (`.claude/rules/env-local.md`), `ssh.sh` читает подключение из него без хардкода.
 - **DNS-cutover до первого deploy** — иначе LE rate-limit съедает попытки выпуска.
 - **Rehearsal — только staging**: production-лимиты LE сжигаются за день многократных итераций. Если режим rehearsal, а `ACME_CASERVER` в `.env` указывает на prod — поправь до deploy.
 - **Production — только prod CA**: со staging клиент получит untrusted cert. Если режим production и видишь staging в `ACME_CASERVER` — стоп, перепроверь с юзером.

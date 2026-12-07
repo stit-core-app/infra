@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # smoke.d/10-host.sh — хостовые витали VPS (load / RAM / swap / disk / OOM).
-# Часть drop-in смока (см. smoke-run.sh): бежит НА хосте, печатает блок строк,
+# Часть drop-in смоука (см. smoke-run.sh): бежит НА хосте, печатает блок строк,
 # `ATTENTION:` в колонке 0 на превышении порога (его ловит smartdev → triage).
 # Read-only, дешёвый, self exit 0. Пороги — env-override (дефолты ниже).
 set -o pipefail

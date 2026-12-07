@@ -42,7 +42,7 @@ Retention в `containers/backup/backup-now`: 7 daily / 4 weekly / 3 monthly.
 - Что точно сломано / потеряно?
 - На каком хосте восстанавливаем (текущий или новый)?
 - Target snapshot — последний (`latest`) или конкретная дата?
-- Scope — один volume / postgres / весь хост?
+- Охват восстановления — один volume / postgres / весь хост?
 
 Без чёткого ответа не начинай: каждый сценарий ниже необратимо перезаписывает данные.
 
@@ -83,10 +83,10 @@ snapshot `<id>`? Это остановит backend и пересоздаст Б�
 
 Снапшоты — file-level (pg_dumpall.sql.gz), не PITR. Гранулярность — daily snapshots, не запись. Для одной таблицы (throwaway-контейнер вне compose-стека — make-first исключение):
 
-1. Поднять throwaway postgres: `docker run --rm -d --name pg-tmp -e POSTGRES_PASSWORD=tmp postgres:17.9-alpine`.
+1. Поднять throwaway postgres: `docker run --rm -d --memory=512m --name pg-tmp -e POSTGRES_PASSWORD=tmp postgres:17.9-alpine`.
 2. `restic dump <id> /pgdump-<UTC>.sql.gz | gunzip | docker exec -i pg-tmp psql -U postgres`.
 3. `pg_dump pg-tmp -t <table> | psql production` — селективно вернуть таблицу.
-4. `docker rm -f pg-tmp`.
+4. `docker rm -f pg-tmp` (обязательно убрать временный контейнер сразу, в том числе при ошибке на шагах 2–3).
 
 ### C. Полный host-restore (новый VPS)
 
@@ -109,8 +109,10 @@ snapshot `<id>`? Это остановит backend и пересоздаст Б�
 
 После любого restore:
 - `make ps` — всё healthy?
-- В UI/API данные на месте?
+- `make logs SVC=postgres` и `make logs SVC=backend` — нет тихих `WARN`, `ERROR` и ретраев подключения?
+- В UI/API данные на месте (для сайта и кабинета — `make accept SVC=site|frontend`)?
 - LE-сертификаты не пере-выпускались впустую (`make logs SVC=traefik`, grep `acme`)?
+- Временные контейнеры (`pg-tmp`) и дампы убраны?
 
 ### 4. Логировать восстановление
 

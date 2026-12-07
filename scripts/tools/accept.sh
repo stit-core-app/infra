@@ -8,7 +8,7 @@
 #   - страница для проверок формы адреса — из sitemap.xml сайта, UA-проба — по токенам
 #     configs/crowdsec/ai-bots.sources: каждому тот же ответ, что без UA; в User-Agent проб — метка
 #     make-accept: отчёт «бот × статус» (runbook) их не считает;
-#   - смок edge и сайта (smoke.d/30-edge.sh, 90-site.sh) — без ATTENTION;
+#   - смоук edge и сайта (smoke.d/30-edge.sh, 90-site.sh) — без ATTENTION;
 #   - сверх списка: записи Host на www и apex (порт, регистр, точка в конце), ключи записи журнала
 #     доступа, закрытые dashboard и API Traefik, отказ WAF — 429 адресу под решением (решение — на
 #     адрес временного клиента в сети proxy: решения на свой адрес хост не ставит).
@@ -69,9 +69,10 @@ check "плейсхолдер origin в выходе сборки — файло
 stamp=$(docker logs site 2>&1 | grep -o "\[entrypoint\] stamped https://__site_origin__ -> $origin in /app/dist/client" | tail -n 1)
 echo "    строка штамповки в логе: ${stamp:-нет (лог мог уйти ротацией)}"
 check "ошибок в логе сайта" "$(docker logs site 2>&1 | grep -c '"lvl":"error"')" '^0$'
+check "тихих внутренних предупреждений в логе сайта" "$(docker logs site 2>&1 | grep '"lvl":"warn"' | grep -vcE '"status":4[0-9][0-9]|"result":"invalid"')" '^0$'
 check "страница из sitemap.xml" "${page:-нет}" '^/'
 
-say "смок edge и сайта"
+say "смоук edge и сайта"
 for f in scripts/tools/smoke.d/30-edge.sh scripts/tools/smoke.d/90-site.sh; do
   out=$(bash "$f" 2>&1)
   grep -v '^ATTENTION' <<<"$out" | sed 's/^/    /'
@@ -170,7 +171,7 @@ check "ключи request_* записи — только User-Agent и X-Reques
 # в кеше bouncer нет — ответ edge сразу 429.
 img=$(docker inspect -f '{{.Config.Image}}' traefik)
 waf=accept-waf-$$
-if docker run -d --rm --name "$waf" --network proxy --entrypoint sleep "$img" 120 >/dev/null 2>&1; then
+if docker run -d --rm --memory=64m --name "$waf" --network proxy --entrypoint sleep "$img" 120 >/dev/null 2>&1; then
   dec=$(docker inspect -f '{{with index .NetworkSettings.Networks "proxy"}}{{.IPAddress}}{{end}}' "$waf")
   docker exec crowdsec cscli decisions add --ip "$dec" --duration 2m --reason make-accept >/dev/null 2>&1
   s=$(docker exec "$waf" wget -q -S -O /dev/null --no-check-certificate --header "Host: $host" https://traefik/ 2>&1 | awk '/^ *HTTP\//{ c = $2 } END { print c }')

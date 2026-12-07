@@ -1,6 +1,6 @@
 ---
 name: add-service
-description: Добавить новый сервис в проектную инфру — compose-фрагмент с pinned image / healthcheck / networks, опционально секреты через .env и traefik labels. Вызывай, когда в стек нужен новый контейнер — сервис из сиблинг-репо (бот, следующая кабинетная поверхность, следующая поверхность сайта — Node-сервис на корневом домене), движок (cache, search, очередь) или воркер, в том числе по INFRA-HANDOFF из сервис-репо.
+description: Добавить новый сервис в проектную инфру — compose-фрагмент с pinned image / healthcheck / networks, опционально секреты через .env и traefik labels. Вызывай, когда в стек нужен новый контейнер — сервис из соседнего репо (бот, следующая кабинетная поверхность, следующая поверхность сайта — Node-сервис на корневом домене), движок (cache, search, очередь) или воркер, в том числе по INFRA-HANDOFF из сервис-репо.
 ---
 
 # Skill: add-service
@@ -10,7 +10,7 @@ description: Добавить новый сервис в проектную ин
 ## Когда применять
 
 - "Добавь worker / cache / search-index"
-- Сервис из сиблинг-репо выходит в стек (бот, следующая кабинетная поверхность, следующая поверхность сайта)
+- Сервис из соседнего репо выходит в стек (бот, следующая кабинетная поверхность, следующая поверхность сайта)
   — в том числе по INFRA-HANDOFF-блоку его `/release`; кабинет (`compose/frontend.yml`) и сайт первой
   поверхности (`compose/site.yml`) в стеке из коробки
 - "/add-service"
@@ -39,7 +39,7 @@ description: Добавить новый сервис в проектную ин
   - сервис-сервис → не в `proxy`, без traefik labels
 - **Persistence**: нужен ли named volume?
 - **Зависимости**: postgres? нужны ли секреты (новые `${VAR}` в .env)?
-- **Ресурсы**: mem_limit?
+- **Ресурсы**: обязательный `mem_limit` (согласованный с внутренним потолком памяти рантайма и общим бюджетом VPS с `zram` `zstd`).
 
 ### 1. Compose-фрагмент
 
@@ -54,6 +54,7 @@ services:
     image: <repo>:<version>
     container_name: <svc>
     restart: unless-stopped
+    mem_limit: 256m
     environment:
       KEY1: value
       # Секреты — через ${VAR}-интерполяцию из .env (декларация в .env.example):
@@ -107,7 +108,7 @@ services:
   иначе браузер молча отвечает `NotAllowedError`, в логах ничего;
 - фрагмент — в `ROLE_FILES[edge]` (`scripts/deploy.sh`), запись `www` — в `scripts/preflight-dns.sh`.
 
-Что знает только сервис `site`: allowlist ботов читает `robots.txt` сервиса `site`, смок edge и `make accept` —
+Что знает только сервис `site`: allowlist ботов читает `robots.txt` сервиса `site`, смоук edge и `make accept` —
 тоже его. Вторую поверхность принимают руками по контракту сайта (`infra-handoff.md`, § Edge и § Боты) —
 пробами, как в `scripts/tools/accept.sh`, — а политику её ИИ-ботов сверяют с политикой `site` (allowlist у
 CrowdSec общий).
@@ -129,7 +130,7 @@ CrowdSec общий).
 - env — ключи контракта образа (`SENTRY_DSN` — из своего ключа `.env`, `SENTRY_ENVIRONMENT: ${ENV}`);
 - фрагмент — в `ROLE_FILES[edge]` (`scripts/deploy.sh`), сабдомен — в `scripts/preflight-dns.sh` при её профиле.
 
-Что знает только сервис `frontend`: проверка `cabinet origin` в `make validate`, смок `-- frontend --` и
+Что знает только сервис `frontend`: проверка `cabinet origin` в `make validate`, смоук `-- frontend --` и
 `make accept SVC=frontend` (бэклог `cabinet-surfaces-gate`). Вторую поверхность принимают руками по разделам
 приёмки кабинета — пробами, как в `scripts/tools/accept-frontend.sh`.
 
@@ -172,7 +173,7 @@ CrowdSec общий).
 
 ### 6. Smoke-проверка (если нужна bespoke-проверка на входе cockpit)
 
-Серверный смок (`== Server ==` в `make status`, см. skill `smartdev`) **автодискаверит**
+Серверный смоук (`== Server ==` в `make status`, см. skill `smartdev`) **автодискаверит**
 здоровье всех compose-контейнеров из живого `docker ps` — обычному сервису с healthcheck
 ничего регистрировать не надо, он подхватится сам.
 
@@ -185,7 +186,7 @@ CrowdSec общий).
    `90-site.sh`, кабинет с API за edge — `90-frontend.sh`.
 2. Префикс `90-` — после базовых `10-host`/`20-containers` (порядок лексикографический).
 
-Так смок «растёт по мере развития инфры»: каждый новый сервис со своим сигналом докладывает файл.
+Так смоук «растёт по мере развития инфры»: каждый новый сервис со своим сигналом докладывает файл.
 
 ### 7. Validate + ship
 
@@ -194,11 +195,11 @@ CrowdSec общий).
 2. `make ship MSG="feat(<svc>): add <Service>"` — commit + `make check` (красный → пуш отменён) + push + (на main) ssh-deploy. Канон, не ручной push+deploy.
    Образ сервис-репо: профиль в `COMPOSE_PROFILES` и сразу `make bump SVC=<svc> TAG=<tag>` — профиль без тега роняет
    `make deploy` (FAIL `image tags` в `make doctor`).
-3. Verify: `make ps`, healthcheck зелёный, `https://<sub>.${DOMAIN}` доступен (если public); `make status` → `== Server ==` видит сервис.
+3. Verify: `make ps`, healthcheck зелёный, `make logs SVC=<svc>` без тихих `WARN`, `ERROR` и ретраев, `https://<sub>.${DOMAIN}` доступен (если public); `make status` → `== Server ==` видит сервис.
 
 ## Чек-лист
 
-- [ ] `compose/<svc>.yml` существует с pinned image
+- [ ] `compose/<svc>.yml` существует с pinned image и явным `mem_limit`
 - [ ] Healthcheck указан — по контракту образа (команда, которая в образе есть, или HEALTHCHECK образа)
 - [ ] `networks:` явный список
 - [ ] Если public — `proxy` сеть + traefik labels с минимум `crowdsec@file`

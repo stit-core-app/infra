@@ -61,7 +61,7 @@ public-surface обычно = `frontend`/`backend`-строка — `web` род
   кабинет на `app.<домен>`) — из карты выводятся профили backend, frontend, postgres, site,
   storage».
 - ❌ «traefik строкой в карте» — это фундамент, не часть продукта.
-- ❌ «`hosting: here` без service-doc» — нарушен инвариант зеркала.
+- ❌ «`hosting: here` без паспорта сервиса» — нарушен инвариант зеркала.
 
 **Порядок копания**:
 
@@ -347,7 +347,7 @@ public-surface обычно = `frontend`/`backend`-строка — `web` род
 - `COMPOSE_PROFILES` явным списком — выводится из `Service map` (выше в
   этом же файле), не задаётся списком в Generates.
 - Always-on (`compose/traefik.yml` etc.) — фундамент, не Generates.
-- service-specific traefik labels — они в service-doc `Generates`.
+- service-specific traefik labels — они в паспорте сервиса (`Generates`).
 
 **Опции опрашиваются как** — обычно Other (имена путей и values —
 архитектор называет), enum только для да/нет.
@@ -375,7 +375,7 @@ public-surface обычно = `frontend`/`backend`-строка — `web` род
 | `Backup: N/A` при datastore в карте | Backup | «в карте есть postgres — точно `N/A`?» |
 | Public без `crowdsec@file` где-то в проекте | Edge | «все public роуты через middleware?» |
 | Сабдомен не в карте | Domains | «сервис существует или это план?» |
-| `hosting: here` строка без service-doc | Service map | «завести `services/<name>.md`?» |
+| `hosting: here` строка без паспорта сервиса | Service map | «завести `services/<name>.md`?» |
 | `COMPOSE_PROFILES` явным списком в Generates | Generates | «выводится из Service map — убрать список?» |
 | Always-on в Generates | Generates | «это фундамент шаблона — он не Generates?» |
 | Сети не описаны / без имён | Networks | «shared VPS — нужны кастомные имена?» |
@@ -388,9 +388,9 @@ public-surface обычно = `frontend`/`backend`-строка — `web` род
 - ✅ «Этот файл описывает инфру VPS целиком: карту сервисов, домены, edge,
   сети, бэкап, логи и метрики, среды, контракт для `/de-template` — карта
   сервисов живёт здесь, но `COMPOSE_PROFILES` явным списком не дублируется;
-  отдельные сервисы детально не расписаны (это service-doc)».
+  отдельные сервисы детально не расписаны (это паспорт сервиса)».
 - ❌ «Это часть описания (некоторые секции `<...>`), или детально
-  пересекается с service-doc'ами, или содержит `COMPOSE_PROFILES` списком».
+  пересекается с паспортами сервисов, или содержит `COMPOSE_PROFILES` списком».
 
 При ❌ — выйти в C-режим по конкретной дыре. При ✅ — пункт 5
 чек-листа `draft-stable.md` пройден.

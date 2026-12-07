@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # smoke.d/20-containers.sh — здоровье контейнеров стека (автодискавери из docker ps).
-# Часть drop-in смока (см. smoke-run.sh): бежит НА хосте, где docker уместен; status.sh
+# Часть drop-in смоука (см. smoke-run.sh): бежит НА хосте, где docker уместен; status.sh
 # docker не трогает. `ATTENTION:` в колонке 0 на unhealthy, exited (кроме одноразовых
 # контейнеров, завершившихся с кодом 0) и петлю рестартов (его ловит smartdev → triage).
 # Read-only, self exit 0; без docker — SKIP-строка.

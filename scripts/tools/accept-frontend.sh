@@ -5,7 +5,7 @@
 # роутера frontend), адрес API для остальных потребителей — у контейнера backend.
 #   - сервис и запуск — healthy по HEALTHCHECK образа; корень только для чтения, /tmp — tmpfs, capabilities
 #     сняты, новых привилегий нет, процессы не от root, порт наружу не опубликован;
-#   - смок кабинета (smoke.d/90-frontend.sh) — без ATTENTION;
+#   - смоук кабинета (smoke.d/90-frontend.sh) — без ATTENTION;
 #   - адрес — /, глубокая ссылка — 200 HTML, ассета нет — 404, POST и TRACE — не 200, http → https одним
 #     редиректом, чужой Host до кабинета не доходит;
 #   - заголовки — четыре заголовка edge по одному разу, CSP образа с frame-ancestors 'none' и
@@ -68,8 +68,9 @@ check "capabilities сняты" "$(docker inspect -f '{{.HostConfig.CapDrop}}' f
 check "без новых привилегий" "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' frontend)" 'no-new-privileges'
 check "процессы кабинета не от root" "$(docker top frontend -eo pid,uid 2>/dev/null | awk 'NR > 1 { n++; if ($2 == 0) r++ } END { printf "%d из %d с uid 0", r, n }')" '^0 из [1-9][0-9]* с uid 0$'
 check "порт наружу не опубликован" "[$(docker port frontend)]" '^\[\]$'
+check "тихих ошибок и предупреждений в логе кабинета" "$(docker logs frontend 2>&1 | grep -v 'make-accept' | grep -ciE '\[(emerg|alert|crit|error|warn)\]')" '^0$'
 
-say "смок кабинета"
+say "смоук кабинета"
 out=$(bash scripts/tools/smoke.d/90-frontend.sh 2>&1)
 grep -v '^ATTENTION' <<<"$out" | sed 's/^/    /'
 while IFS= read -r a; do [ -z "$a" ] || { echo "  ✗ $a"; fails=$((fails + 1)); }; done <<<"$(grep '^ATTENTION' <<<"$out")"

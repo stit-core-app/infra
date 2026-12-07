@@ -1,6 +1,6 @@
 ---
 name: stack-deep-dive
-description: Углублённая проработка cross-cutting инфры VPS в singleton `docs/project/stack.md` (Service map · Domains · Edge · Networks · Backup · Observability · Environments · Generates). Ведёт сессию через структурированные вопросы (AskUserQuestion), фиксирует рабочее состояние в `state/stack.md`, не выдумывает решения сам. Использовать всегда, когда речь о `docs/project/stack.md`, заполнении 8 артефактных секций, проектировании cross-cutting (домены/edge/сети/бэкап/логи и метрики/среды), владении картой сервисов (Service map — драйвер COMPOSE_PROFILES), переходе `status draft → stable`, или копании связей с продуктовыми surfaces в соседнем `<org>/strategy` и service-doc'ами. Единственная точка входа в `docs/project/stack.md`. Профили `COMPOSE_PROFILES` явным списком не перечисляет — их выводит `/de-template` из `stack § Service map`.
+description: Углублённая проработка cross-cutting инфры VPS в singleton `docs/project/stack.md` (Service map · Domains · Edge · Networks · Backup · Observability · Environments · Generates). Ведёт сессию через структурированные вопросы (AskUserQuestion), фиксирует рабочее состояние в `state/stack.md`, не выдумывает решения сам. Использовать всегда, когда речь о `docs/project/stack.md`, заполнении 8 артефактных секций, проектировании cross-cutting (домены/edge/сети/бэкап/логи и метрики/среды), владении картой сервисов (Service map — драйвер COMPOSE_PROFILES), переходе `status draft → stable`, или копании связей с продуктовыми surfaces в соседнем `<org>/strategy` и паспортами сервисов. Единственная точка входа в `docs/project/stack.md`. Профили `COMPOSE_PROFILES` явным списком не перечисляет — их выводит `/de-template` из `stack § Service map`.
 ---
 
 # stack-deep-dive
@@ -15,7 +15,7 @@ description: Углублённая проработка cross-cutting инфр�
 `stack.md` — единственный инфра-singleton. **Продуктовый контекст**
 (проблема, пользователи, поверхности) живёт в соседнем `<org>/strategy`
 (`business-strategy-template`) и читается **cross-repo** — здесь не дублируется.
-Резолв пути к sibling-репо — `docs/reference/ecosystem.md`.
+Резолв пути к соседней рабочей копии — `docs/reference/ecosystem.md`.
 
 Канон секций — `docs/project/README.md`. Скилл ведёт сеанс через
 структурированные вопросы, фиксирует контекст в `state/`, не выдумывает
@@ -49,8 +49,8 @@ stack — singleton, режим B используется реже (типич�
 2. Прочитать **продуктовый контекст cross-repo** из `<org>/strategy`
    (резолв пути — `ecosystem.md`; дефолт `../strategy`): `docs/projects/<slug>/
    surface.md` — какие поверхности продукта public (кандидаты на сабдомены
-   и edge-роуты), `vision.md § Problem` — общий контекст. Если sibling-репо
-   не склонирован — не падать, отметить next-step «склонируй `<org>/strategy`».
+   и edge-роуты), `vision.md § Problem` — общий контекст. Если соседняя рабочая копия
+   не склонирована — не падать, отметить next-step «склонируй `<org>/strategy`».
 3. Прочитать `docs/project/stack.md`, если есть. Если нет — `cp
    _templates/stack.md stack.md`, заполнить frontmatter. `Service map`
    авторится здесь — сверить с продуктовыми surfaces (public-поверхность
@@ -172,17 +172,17 @@ State — **коммитбл артефакт**, не приватная пам�
 - Если все три пусты — заметку удалить (`git rm`).
 - Forward-only, без истории.
 
-## Зеркало карты с service-doc'ами и продуктом
+## Зеркало карты с паспортами сервисов и продуктом
 
 `Service map` — авторитетный инвентарь, **живёт здесь**. Остальные секции
-stack согласуются с ним и с service-doc'ами:
+stack согласуются с ним и с паспортами сервисов:
 
-- **Service map ↔ service-doc** (двусторонний инвариант): каждая строка с
-  `hosting: here` обязана иметь `services/<name>.md`; каждый service-doc
+- **Service map ↔ паспорт сервиса** (двусторонний инвариант): каждая строка с
+  `hosting: here` обязана иметь `services/<name>.md`; каждый паспорт сервиса
   обязан иметь строку в карте с тем же `subtype`/`hosting`. При правке
   карты (новая `hosting: here` строка) — напомнить оператору завести
-  service-doc через `/service-deep-dive <name>`. external-строки
-  service-doc НЕ имеют (только контекст для cross-repo next-step).
+  паспорт сервиса через `/service-deep-dive <name>`. external-строки
+  паспорта сервиса НЕ имеют (только контекст для cross-repo next-step).
 - **Service map ↔ продуктовые surfaces** (`<org>/strategy`, cross-repo):
   public-поверхность продукта (`surface.md` type `web`/`api`/`admin`)
   обычно соответствует `frontend`/`backend`-строке карты: `web` рода
@@ -191,14 +191,14 @@ stack согласуются с ним и с service-doc'ами:
   Одна поверхность — одна строка и свой форк: следующая — свой сервис на своём сабдомене. datastore/infra
   surface не имеют. Рассинхрон (surface без сервиса или наоборот) — не
   ошибка, но повод уточнить через `AskUserQuestion`.
-- **Domains** ↔ public-сервисы (`Route` в service-doc упоминает
+- **Domains** ↔ public-сервисы (`Route` в паспорте сервиса упоминает
   `<sub>.${DOMAIN}` — этот сабдомен обязан быть в `stack § Domains`).
   При правке Domains — пересчитать список сабдоменов из всех
   `services/*.md § Route`.
 - **Backup** ↔ карта `datastore`-сервисов. Если в карте нет storage и
   нет postgres-volume — `Backup: N/A`. Если есть — описать restic-репо
   и расписание.
-- **Networks** ↔ service-doc'и: какая сеть упомянута в `Identity`
+- **Networks** ↔ паспорта сервисов: какая сеть упомянута в `Identity`
   сервисов; кастомные имена сетей (`<project>-proxy`) — здесь.
 - **Топология хостов** (single-host vs split): дефолт — single-host (всё на
   одном VPS). Split (Postgres/MinIO на отдельных хостах, `HOST_ROLE`) спрашивается
@@ -206,11 +206,11 @@ stack согласуются с ним и с service-doc'ами:
   (`PG_HOST`/`PG_PORT`, `RESTIC_REPOSITORY`), не в карте. Швы и граница (репликация/HA —
   дело потребителя) — `references/multi-host.md`.
 - **Generates** ↔ `/de-template`: traefik dynamic routes выводятся из
-  service-doc, но `DOMAIN`/ACME — отсюда.
+  паспортов сервисов, но `DOMAIN`/ACME — отсюда.
 
-Скилл правит **свою** `Service map`, но **не правит** service-doc'и из
+Скилл правит **свою** `Service map`, но **не правит** паспорта сервисов из
 stack-сессии. Если видит рассинхрон (Route сабдомен не в Domains, или
-`hosting: here` строка без service-doc) — открытый вопрос в
+`hosting: here` строка без паспорта сервиса) — открытый вопрос в
 `state/stack.md` и напоминание оператору в конце.
 
 ## Контракт `draft → stable`
@@ -252,7 +252,7 @@ stack-сессии. Если видит рассинхрон (Route сабдом
 Если копаемая секция ссылается на ещё несуществующую сущность:
 
 - **Сабдомен не в карте**: открытый вопрос в state «допилить
-  service-doc для `<name>`» (не blocker, если сервис ещё проектируется).
+  паспорт сервиса для `<name>`» (не blocker, если сервис ещё проектируется).
 - **`Backup` упоминается, но в карте нет datastore-профиля**:
   `**blocker**` — нужно либо `Backup: N/A`, либо завести
   storage-сервис.
@@ -264,7 +264,7 @@ stack-сессии. Если видит рассинхрон (Route сабдом
 `stack.md` — singleton, удаление = откат проекта к pre-init.
 Каскад:
 
-1. Прочитать service-doc'и — что зависит от stack (карта сервисов в
+1. Прочитать паспорта сервисов — что зависит от stack (карта сервисов в
    stack.md, поэтому удаление сносит и инвентарь).
 2. Показать каскад: «после удаления stack.md `/de-template` не сможет
    вывести `COMPOSE_PROFILES` (карта сервисов исчезнет), развернуть
@@ -281,7 +281,7 @@ stack-сессии. Если видит рассинхрон (Route сабдом
 `AskUserQuestion` «куда дальше?» с опциями:
 
 - «Копать следующую секцию» (если есть `draft`-секции с дырами);
-- «Перейти к `/de-template`» (если stack `stable` и все service-doc'и
+- «Перейти к `/de-template`» (если stack `stable` и все паспорта сервисов
   `stable`);
 - «Вернуться к `/service-deep-dive <name>`» (если обнаружен рассинхрон
   service ↔ stack);
@@ -308,5 +308,5 @@ stack-сессии. Если видит рассинхрон (Route сабдом
   зелёного `make project-check`.
 - Не понижать `stable → draft` сам.
 - Не аккумулировать историю в `state/` — forward-only.
-- Не править service-doc'и из stack-сессии — записывай в state как
+- Не править паспорта сервисов из stack-сессии — записывай в state как
   open-question, фикси оператор через `/service-deep-dive`.

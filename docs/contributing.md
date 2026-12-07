@@ -1,95 +1,75 @@
-# Contributing — работа с шаблоном через Claude Code
+# Устройство агентной обвязки и версионирование шаблона
 
-**[META]** Для контрибьютора *самого шаблона*: как устроена `.claude`-система, что
-enforce'ится детерминированно, как вмешаться. (Потребителю шаблона — `getting-started.md`.)
+Документ описывает мультиагентную обвязку `stit-core-app/infra` (`.claude/` и `.agents/`), детерминированные
+проверки `make check` и перенос обновлений из шаблона `project-infra-template-compose` (`.template/`,
+`make template-update`). Инструкция локальной установки и серверной выкатки — в корневом [`README.md`](../README.md).
 
-**Где это запускается.** Репо живёт на рабочей станции оператора — authoring-поверхность
-(validate / plan / ship). Живого стека локально нет: он на удалённом VPS (один VPS = одна среда).
-`make validate` гоняет синтаксис/tpl/`.env`-coverage и работает без живого стека; `make doctor`
-бьёт по live-поверхности (`.env`/rendered-конфиги) и без `.env` многое SKIP'ает — это норма.
-Ops-вербы (`ps`/`logs`/`restart`) оборачивают SSH на VPS через `scripts/tools/ssh.sh`.
+**Два контура запуска.** В рабочей копии хаба (`~/git/stit-core-app/infra`) идут авторская работа,
+валидация (`make check`), сквозные программы и выкатка на VPS (`make ship`, `make bump`). В отдельной
+локальной установке пользователя (`ENV=local` в `.env`, `make up`) поднимается стек на `127.0.0.1` из
+публичных образов в GHCR, подключаются стратегии и открывается сессия агента.
 
-## Что где лежит и когда грузится
+## Слои обвязки (`Claude Code, Codex, Antigravity`)
 
-| Слой | Где | Когда грузится | Сила |
+Канонические файлы лежат в `CLAUDE.md` и `.claude/`, а симлинки `AGENTS.md -> CLAUDE.md`,
+`.agents/rules/*` и `.agents/skills/*` (плюс индексное правило `.agents/rules/repo-rules.md`) дают
+единую точку входа для всех агентных клиентов.
+
+| Слой | Где лежит | Когда загружается | Роль |
 |---|---|---|---|
-| Ядро + роутер | `CLAUDE.md` (реальный файл) | всегда, каждый запуск | advisory |
-| Path-scoped правила | `.claude/rules/*.md` с `paths:` | когда matching-файл в контексте | advisory |
-| Skills (процедуры) | `.claude/skills/<name>/SKILL.md` | по `description` или `/<name>` | procedural |
-| Subagent'ы | `.claude/agents/*.md` | когда основной агент делегирует | role-specific |
-| Settings / permissions | `.claude/settings.json` | старт сессии | детерминированно (deny) |
+| Ядро и роутер | `CLAUDE.md` и симлинк `AGENTS.md` | всегда на старте сессии | базовые инварианты и карта |
+| Узкие правила | `.claude/rules/*.md` (`.agents/rules/*.md`) | при работе с путями из `paths:` | инварианты области |
+| Скиллы | `.claude/skills/<name>/SKILL.md` (`.agents/skills/<name>`) | по описанию или вызову `/<name>` | пошаговые процедуры |
+| Субагенты | `.claude/agents/*.md` (`explorer`, `reviewer`) | при делегировании обзора или ревью | read-only роли (`model: inherit`) |
+| Запреты сессии | `.claude/settings.json` | старт сессии | детерминированный `permissions.deny` |
+| Версия обвязки | `.template/version`, `.template/paths` | при `make template-update` (`/upgrade`) | трёхстороннее обновление из шаблона |
 
-Progressive disclosure: на холодном старте — только имена+описания; тела skills/rules грузятся
-по необходимости.
+- **Правила:** `make-first`, `multi-env`, `compose-and-services`, `secrets-and-env`,
+  `traefik-routing`, `ansible-style`, `env-local`, `forward-only`.
+- **Скиллы:** `smartdev`, `plan`, `triage`, `connect-strategies`, `add-service`, `dr-restore`,
+  `bootstrap-vps`, `stack-deep-dive`, `service-deep-dive`, `upgrade`.
 
-**Важно про `paths:`** — нативный ключ path-scoping в Claude Code именно `paths:` (не `globs:`).
-Правило без `paths:` грузится всегда. Проверь, что новое правило path-scoped.
-
-Правила: `make-first`, `multi-env`, `compose-and-services`, `secrets-and-env`,
-`traefik-routing`, `ansible-style`, `env-local`, `forward-only`. Skills:
-`smartdev` (cockpit), `plan`, `triage`, `add-service`,
-`dr-restore`, `bootstrap-vps`, `init-project`, `stack-deep-dive`, `service-deep-dive`, `de-template`.
-Subagent'ы: `explorer` (read-many), `reviewer` (severity-graded review) — оба read-only,
-`model: inherit` (модель основной сессии).
-
-## Цикл одной задачи
+## Цикл задачи
 
 ```text
-prompt → /smartdev (cockpit: make status, читает активные планы, чейнит режим)
-       → plan (planning-first: изменение идёт через план в .claude/plans/; сквозная задача — программа)
-       → act (RED→GREEN: make validate/doctor; работа в сервис-репо — сессией корня проекта в их папках, CLAUDE.md § Оркестрация)
-       → verify (claim «готово» → make check = validate + doctor + plan-check + project-check)
-       → ship (make ship MSG="…": commit + check + push + на main ssh-deploy)
+запрос → /smartdev (make status, активные планы, выбор режима)
+       → /plan (содержательная работа — .claude/plans/<slug>.md; сквозная — программа по репо)
+       → реализация (RED → GREEN: make validate / doctor; соседние репо — из корня их обвязкой)
+       → самопроверка (make check; на стенде/VPS — живой рантайм, make accept и логи без WARN/ERROR)
+       → выкатка (make ship MSG="…": коммит + make check + push + на main ssh-деплой)
 ```
 
-Планирование — **дефолт** (skill `plan`). Прямая правка — только truly-atomic и багфиксы
-(→ skill `triage`, RED-first). Планы — файлы `.claude/plans/<slug>.md`, бэклог —
-`.claude/plans/backlog.md`; закрытый план удаляется (история в git).
+Содержательные изменения идут через план (`.claude/plans/<slug>.md`, бэклог —
+`.claude/plans/backlog.md`); прямая правка — только для атомарных фиксов и разбора сбоев (`/triage`).
+Закрытый план удаляется тем же коммитом — история остаётся в `git log`.
 
-## Кто что enforce'ит
+## Что проверяется детерминированно
 
-| Механизм | Где | Сила |
+| Механизм | Где | Что гарантирует |
 |---|---|---|
-| git-хуки | `scripts/git-hooks/` (ставятся `make setup`): commit-msg (Conventional Commits), pre-commit (`.claude/plans/` → `validate-plan.sh`; `docs/project/**.md` → `validate-project-doc.sh`) | **детерминированно** |
-| permissions.deny | `.claude/settings.json` | **детерминированно** (блок `--no-verify`, force-push, `reset --hard`, `docker volume rm`, `down -v`, запись в auto-memory) |
-| `make check` (gate) | `scripts/ship.sh` зовёт перед push — красный отменяет пуш | **детерминированно** (на ship) |
-| Path-scoped rules | `.claude/rules/*.md` | контекстная подсказка |
-| CLAUDE.md | repo root | always-on advisory |
+| git-хуки | `scripts/git-hooks/` (`make setup`) | `commit-msg` — Conventional Commits (`subject` ≤ 72 символов UTF-8); `pre-commit` — валидация `.claude/plans/` и `docs/project/`; `pre-push` — `make check` |
+| `permissions.deny` | `.claude/settings.json` | блок обхода хуков (`--no-verify`), `push --force`, `reset --hard`, `rm -rf`, `docker volume rm`, `down -v`, чтения/правки `.env*`, `.agent-session*`, `*.pem`/`*.key` и `.git/hooks/**` |
+| `make check` | `Makefile` и `scripts/ship.sh` | единый гейт перед пушем и деплоем (серверная и локальная модели Compose, `mem_limit`, пины образов, безопасность edge, паритет `.agents/` и автотесты локальных команд) |
 
-Claude Code хуков (PreToolUse/PostToolUse/Stop) в шаблоне **нет** — критичные инварианты держат
-git-хуки + `permissions.deny`; soft-guidance — CLAUDE.md и rules. Pre-push хука тоже нет: gate
-перед сервером — `make ship → make check`. Push в `main` разрешён (прямой solo-flow или PR в Gitea).
+## Версия обвязки и обновление из шаблона (`.template/`)
 
-## Course correction
+- Текущая версия обвязки шаблона хранится в `.template/version` (`vX.Y.Z`), список обновляемых путей — в
+  `.template/paths`. Проектные файлы (`compose/`, `configs/`, `containers/`, `ansible/`,
+  `docker-compose.yml`, `compose.local*.yml`, `docs/project/` кроме `README.md` и `_templates`,
+  `CLAUDE.md`, `README.md`, `.env.example`, `.claude/plans/`, проектный скилл `connect-strategies` и
+  снятые одноразовые скиллы онбординга) при обновлении не перетираются и не воскрешаются.
+- Репозиторий держит remote `template` с закрытым push (`--no-tags`, `pushurl = no_push`). Команда
+  `make template-update` (скилл `/upgrade`) скачивает теги шаблона в изолированные ссылки
+  `refs/template/v*` и переносит изменения обвязки трёхсторонним слиянием `git apply -3` до `TO=vX.Y.Z`
+  (точечные фиксы в `compose/` или `ansible/` при необходимости забираются через `PATHS='<пути>'`).
 
-| Хочется | Как |
-|---|---|
-| Прервать работу | `Esc` |
-| План на одно сообщение | `/plan` |
-| Заблокировать путь | `.claude/settings.local.json` → `permissions.deny` |
-| После 2 неудачных попыток | `/clear` + переписать запрос |
-| Разовый контекст | `@path/to/file` |
-| Откатить | `git restore` / `git revert` (snapshots не нужны — git) |
-
-## Что осознанно не делаем
-
-- **CI/runner'ы/push-trigger** — деплой идёт через `make ship` → ssh → `deploy.sh`. Никакого Gitea-CI.
-- **Claude Code хуки** — инварианты на git-хуках + `permissions.deny`, не на PreToolUse/Stop.
-- **Архив планов** — закрытый план удаляется целиком, история — в `git log` (forward-only).
-- **ADR-папка** — «почему» живёт present-state inline в reference-доках, без датированных ADR.
-- **Bloated CLAUDE.md** — bloat снижает adherence; держим router-стиль, детали в docs/rules/skills.
-
-Triage / DR / bootstrap делаем скиллами, не прозой в CLAUDE.md.
-
-## Troubleshooting
+## Диагностика обвязки
 
 | Симптом | Куда смотреть |
 |---|---|
-| Skill не активируется | `description` в frontmatter — переписать конкретнее, «pushy» |
-| Path-scoped rule не грузится | frontmatter `paths:` (не `globs:`!) — проверить glob |
-| Subagent ушёл надолго | `tools` в frontmatter — урезать до read-only |
-| CLAUDE.md игнорируется | длина / конфликт инструкций между секциями |
-| Коммит reject'нут | `scripts/git-hooks/commit-msg` — type ∈ {feat,fix,refactor,docs,test,chore,meta,perf} |
-| `make validate` падает | compose-синтаксис / `:latest` / `${VAR}` не в `.env.example` / `.tpl` не рендерится / нарушено умолчание edge (`edge defaults` называет файл и роутер) |
-| `make doctor` падает | live-поверхность: `.env`/rendered-конфиги (локально без `.env` многое SKIP — норма) |
-| `make plan-check` падает | формат плана или бэклога в `.claude/plans/` — см. skill `plan` |
+| Скилл не выбирается по смыслу | уточнить триггеры в `description` во frontmatter `SKILL.md` |
+| Правило не подхватывается | проверить ключ `paths:` (не `globs:`) во frontmatter `.claude/rules/*.md` |
+| Коммит отклонён хуком | `scripts/git-hooks/commit-msg`: тип из `{feat,fix,refactor,docs,test,chore,meta,perf}`, `subject` ≤ 72 символов UTF-8 |
+| `make validate` красный | синтаксис Compose, правила локальной модели, незакреплённый образ, сервис без `mem_limit`, `${VAR}` вне `.env.example`, битый frontmatter / симлинк `.agents/`, нарушение `edge defaults` / `cabinet origin` или падение автотестов локальных вербов |
+| `make doctor` красный | live-проверки на VPS или локальной установке (`.env`, права `600`, доступность подключённых стратегий, Docker Engine) |
+| `make plan-check` красный | структура плана или `backlog.md` в `.claude/plans/` (скилл `/plan`) |

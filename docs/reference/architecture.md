@@ -1,6 +1,6 @@
 # Architecture
 
-Single-VPS docker-compose стек одного проекта (дефолт). Все сервисы — контейнеры на одной машине, сетевая изоляция через docker networks. Опционально Postgres / MinIO / edge разносятся по 3–4 хостам — см. «Multi-host split (opt-in)»; single-host не меняется, пока split не выбран явно.
+Single-VPS docker-compose стек одного проекта (дефолт). Все сервисы — контейнеры на одной машине с явными лимитами памяти (`mem_limit`) поверх сжатого swap `zram` (`zstd`), сетевая изоляция — через docker networks. Опционально Postgres / MinIO / edge разносятся по 3–4 хостам — см. «Multi-host split (opt-in)»; single-host не меняется, пока split не выбран явно.
 
 ## Слои
 
@@ -73,7 +73,7 @@ Postgres НЕ в `proxy` — он недоступен извне. Backend ст�
 - **Не-прод контур** — `ROBOTS_POLICY=noindex` у сайта и цепочка `staging@file` (`X-Robots-Tag` и basicAuth)
   хвостом его роутеров, пока задан `STAGING_BASIC_AUTH_USERS`.
 
-Нормы — rule `traefik-routing`, сбои и сигналы смока — `docs/reference/runbook.md`.
+Нормы — rule `traefik-routing`, сбои и сигналы смоука — `docs/reference/runbook.md`.
 
 ## Данные и persistence
 
@@ -133,30 +133,30 @@ laptop оператора                          VPS
 
 Никаких runner'ов, push-trigger'ов, gitea-CI. Образы сервисов собирает и пушит в registry сервис-репо своим `/release`, затем здесь `make bump SVC=<svc> TAG=<tag>` — правит `<SVC>_TAG` в `.env` на VPS, гоняет init-контейнер миграций нового тега, force-recreate'ит сервис и ждёт healthy (отказ — возврат на прежний тег). Image-теги живут строго в `.env` (конвенция `<SVC>_TAG`). Сайт и кабинет после выкатки принимают `make accept SVC=site` и `make accept SVC=frontend`; handoff-блок релиза — `docs/reference/ecosystem.md`.
 
-## Cockpit-сводка и серверный смок
+## Cockpit-сводка и серверный смоук
 
 `make status` — единая сводка для агента (skill `smartdev`), оркестратор из двух источников:
 
 - **Локально** (`scripts/tools/status.sh`, pure-local — без docker и SSH): git-состояние,
   `== Critical ==` (upstream/deploy-drift), активные планы из `.claude/plans/` (`validate-plan.sh --summary`).
-- **Серверный смок** (`== Server ==`): host-витали (load / RAM / swap / disk / OOM) + здоровье
+- **Серверный смоук** (`== Server ==`): host-витали (load / RAM / swap / disk / OOM) + здоровье
   контейнеров (unhealthy / exited / restart-loop, автодискавери из `docker ps`) + edge (журнал доступа,
   его разбор CrowdSec, allowlist и баны ботов) + кабинет (liveness, `/` через edge, API кабинета: отвечает
   бэкенд и принимает `Origin` кабинета) + сайт (liveness, ответ `/` по среде, `robots.txt`, `sitemap.xml`).
   Бежит **на хосте** — `scripts/tools/smoke-run.sh` гоняет drop-in `scripts/tools/smoke.d/*.sh` по порядку
   (`10-host`, `20-containers`, `30-edge`, `90-frontend`, `90-site`; `90-<svc>` — bespoke-сигнал сервиса).
 
-`.env`-sentinel (как у ops-вербов): на VPS (есть `.env`) смок бежит локально; с workstation
+`.env`-sentinel (как у ops-вербов): на VPS (есть `.env`) смоук бежит локально; с workstation
 (`.env.local`) — через `scripts/tools/ssh.sh smoke`; нет connection / VPS недоступен → `== Server == SKIP`.
-Каждый смок-чек read-only и self-`exit 0`; проблема — строкой `ATTENTION:` в колонке 0 (её ловит
-smartdev → чейн в `triage`). Смок расширяется добавлением файла в `smoke.d/` — растёт вместе с инфрой
+Каждый смоук-чек read-only и self-`exit 0`; проблема — строкой `ATTENTION:` в колонке 0 (её ловит
+smartdev → чейн в `triage`). Смоук расширяется добавлением файла в `smoke.d/` — растёт вместе с инфрой
 (skill `add-service`).
 
-`make accept SVC=site` — приёмка сайта после выкатки машиной (по контракту сайта, `infra-handoff.md`): смок
+`make accept SVC=site` — приёмка сайта после выкатки машиной (по контракту сайта, `infra-handoff.md`): смоук
 edge и сайта, форма адреса, записи `Host`, методы, заголовки, лимит формы, UA-проба по `ai-bots.sources`,
 запись журнала, отказ WAF. Профиль среды (прод или не-прод за замком) приёмка берёт у контейнера, `.env` не
 читает; код 0 — всё зелёное. `make accept SVC=frontend` — приёмка кабинета по контракту его образа и канону хаба:
-запуск без привилегий, смок кабинета, адрес, заголовки, один origin с API; адреса — у запущенных контейнеров.
+запуск без привилегий, смоук кабинета, адрес, заголовки, один origin с API; адреса — у запущенных контейнеров.
 
 ## Multi-host split (opt-in)
 

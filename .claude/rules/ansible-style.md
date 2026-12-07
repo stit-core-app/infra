@@ -1,73 +1,45 @@
 ---
 name: ansible-style
-description: Инварианты ansible-bootstrap нового VPS — идемпотентность тасков (re-run safe), один концерн = одна роль (base/ssh-hardening/docker/stit-onboard), assert required-vars в pre_tasks, секреты НЕ в playbook'е (оператор кладёт .env руками), fail-fast перед disable password auth. Грузится при работе с ansible/.
+description: "Инварианты ansible-bootstrap нового VPS — идемпотентность задач, одна зона ответственности на роль (base со стандартом памяти zram zstd, ssh-hardening, docker, stit-onboard), assert обязательных переменных, секреты вне плейбука, fail-fast до отключения паролей SSH и запрет ручного дрейфа мимо Git. Грузится при работе с ansible/."
 paths:
   - "ansible/**"
 ---
 
-# Ansible style
+# Стиль и инварианты Ansible
 
-## Идемпотентность
+## Идемпотентность и отсутствие ручного дрейфа
 
-Все таски обязаны быть re-run safe. `apt install` через `ansible.builtin.apt` (а не `command: apt-get install`). Создание файлов — `copy`/`template` с `creates:` или явным content-check. Если задача меняет состояние при повторном запуске без надобности — она сломана, чини.
+Все задачи обязаны быть идемпотентными (повторный запуск на настроенном хосте не меняет состояние и
+не ломает работающий стек). Установка пакетов — через `ansible.builtin.apt`, запись файлов — через
+`copy`/`template` с явными правами и проверкой содержимого. Системные настройки VPS живут в ролях
+`ansible/`, а не правятся руками по SSH мимо репозитория.
 
 ## Границы ролей
 
-| Роль | Что |
+| Роль | Зона ответственности (`tags`) |
 |---|---|
-| `base` | Pubkey оператора, системные пакеты, swap, лимиты journald, базовый sysctl |
-| `ssh-hardening` | Disable password auth, root login policy, fail2ban-style |
-| `docker` | Docker engine + compose plugin, daemon.json (log driver, log rotation) |
-| `stit-onboard` | Клонирование `<org>/infra`, deploy-key вывод, директории `/opt/<project>-infra` |
+| `base` (`base`) | SSH-ключ оператора, базовые утилиты (`jq`, `gettext-base`, `chrony`, `make`), сжатый swap **`zram` (`zstd`)** через `zram-tools` (с резервным `/swapfile`, если ядро виртуализации без модуля `zram`), лимиты `journald`, тюнинг `sysctl` |
+| `ssh-hardening` (`ssh`) | отключение входа по паролю, root только по ключу, защита `:22` (`fail2ban`) |
+| `docker` (`docker`) | Docker Engine ≥ 25 + `docker-compose-plugin`, ротация логов контейнеров в `daemon.json` |
+| `stit-onboard` (`onboard`) | каталог `/opt/<project>-infra`, генерация ed25519 deploy-key (печать `.pub`), клон `<org>/infra` и установка git-хуков |
 
-Правило: один концерн = одна роль. Если в `base` появляется что-то про docker — переноси в `docker`.
+Правило: одна зона ответственности = одна роль. Настройки демона Docker не кладутся в `base`,
+сетевые лимиты ОС — не в `stit-onboard`.
 
-## Required vars и assertions
+## Обязательные переменные и fail-fast защита
 
-`pre_tasks` в playbook'е проверяет `assert` на required переменные (`project_name`, `project_repo_url`; `ansible_host` задаёт сам inventory). Без этого playbook молча отработает с пустыми и сломается на полпути.
+- **`pre_tasks` в `bootstrap.yml`** проверяет `ansible.builtin.assert` на `project_name` и
+  `project_repo_url` до старта ролей, чтобы плейбук не останавливался на полпути с пустыми путями.
+- **`ssh-hardening` обязана проверить `/root/.ssh/authorized_keys`** (`exists` и `size > 0`) **до**
+  отключения парольной аутентификации — иначе оператор потеряет доступ к серверу. Аналогично любая
+  настройка межсетевого экрана не закрывает порт SSH без подтверждения рабочего доступа.
+- **Секреты приложения в Ansible не хранятся:** плейбук готовит только ОС, Docker и клон репозитория,
+  а `.env` создаётся на VPS через `make new-env` и заполняется оператором по `.env.example`.
+- **Единый путь на хосте:** рабочая копия всегда размещается в `/opt/<project>-infra` (`project_root`).
 
-```yaml
-- name: Verify required vars
-  ansible.builtin.assert:
-    that:
-      - project_name is defined
-      - project_repo_url is defined
-    fail_msg: "Set project_name + project_repo_url in inventory."
-```
+## Проверка после правок
 
-## Секреты
-
-- Реальные секреты в task definitions / `vars:` не кладём: bootstrap не знает секретов `.env` — оператор заполняет `.env` руками после `make new-env`, playbook разворачивает только скелет.
-- `authorized_keys` — через файл, не inline. Templates с inline-keys ведут к мерж-конфликтам и непрозрачности.
-
-## Fail-fast
-
-`ssh-hardening` роль **обязана** проверить, что у root есть валидные `authorized_keys`, ДО того как отключить password auth. Иначе можно залочиться с VPS.
-
-```yaml
-- name: Ensure root authorized_keys exists and non-empty
-  ansible.builtin.stat:
-    path: /root/.ssh/authorized_keys
-  register: ak
-
-- name: Refuse to harden ssh without authorized_keys
-  ansible.builtin.fail:
-    msg: "Root has no authorized_keys — refusing to disable password auth."
-  when: not ak.stat.exists or ak.stat.size == 0
-```
-
-Аналогично для firewall-роли (если появится) — не закрывай порт SSH без проверки, что новый порт уже слушается.
-
-## Tags
-
-Каждая роль подключена в `bootstrap.yml` со своим тегом (`base`, `ssh` для `ssh-hardening`, `docker`, `onboard` для `stit-onboard`). Это позволяет re-run'ить часть playbook'а: `--tags onboard` после регистрации deploy-key.
-
-## Хост-локальные пути
-
-`/opt/<project>-infra` — стандартное место. Не разбрасывай по `/srv/`, `/var/lib/<project>/` и т.п. Один путь, прописан в `vars: project_root`.
-
-## После правки
-
-- Syntax-проверка: `ansible-playbook --syntax-check bootstrap.yml`.
-- Dry-run: `ansible-playbook --check -i inventory.ini bootstrap.yml` (если задачи поддерживают check-mode).
-- Реальный прогон — на тестовом VPS, не на live.
+- Синтаксис: `ansible-playbook --syntax-check ansible/bootstrap.yml`.
+- Сухой прогон: `ansible-playbook --check -i ansible/inventory.ini ansible/bootstrap.yml`.
+- Живая проверка — на чистом или тестовом VPS (включая проверку `swapon --show` на активный `zram`
+  с алгоритмом `zstd` и отсутствие ошибок в `journalctl -u zramswap -u docker`).

@@ -4,6 +4,8 @@ services:
     container_name: postgres
     restart: unless-stopped
     profiles: [postgres]
+    # Лимит согласован с configs/postgres/postgresql.conf (shared_buffers=256MB, maintenance_work_mem=64MB).
+    mem_limit: 768m
     # POSTGRES_USER/PASSWORD/DB приходят из .env (оператор заполняет,
     # см. .env.example § profile postgres).
     environment:
